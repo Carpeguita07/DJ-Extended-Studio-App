@@ -286,6 +286,8 @@ def _loop(stems, sr, edges, s0, slen, names):
         for r in np.split(q, np.flatnonzero(np.diff(q) > 1) + 1):       # tiempos seguidos, de una pieza
             d0, d1 = (int(round((e[k] + lens[k] * j / 4) * sr)) for j in (r[0], r[-1] + 1))
             g0 = int(round((edges[c] + lens[c] * r[0] / 4) * sr))
+            if d0 < xf or g0 < xf or d1 > len(total) - off or g0 + d1 - d0 > len(total):
+                continue                                                # pegado al principio o al final del archivo
             for n in names:
                 w = stems[n][g0 - xf:g0 + d1 - d0].copy()
                 w[:xf] = w[:xf] * up + part[n][d0 - xf:d0] * up[::-1]
