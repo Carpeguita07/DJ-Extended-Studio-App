@@ -17,7 +17,7 @@ wv, out = Path(sys.argv[1]), Path(sys.argv[2]).resolve()
 tmp = Path(tempfile.mkdtemp())
 
 with zipfile.ZipFile(tmp / "programa.zip", "w", zipfile.ZIP_DEFLATED) as z:
-    for name in ("run.py", "Extended Studio.bat", "requirements.txt", "repositorio.txt", "README.md"):
+    for name in ("run.py", "requirements.txt", "repositorio.txt", "README.md"):
         z.write(ROOT / name, name)
     for f in sorted((ROOT / "app").rglob("*")):
         if f.is_file() and "__pycache__" not in f.parts:
