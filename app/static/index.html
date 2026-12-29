@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Extended Studio</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M1 6h3v4H1zM5 2h6v12H5zM12 6h3v4h-3z' fill='%23ff7d5c'/></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Extended Studio</h1>
+  <select id="songs" aria-label="Canciones guardadas"></select>
+  <button id="open">Abrir canción</button>
+  <button id="many" aria-pressed="false">Varias canciones</button>
+  <button id="cfg" aria-pressed="false">Ajustes</button>
+  <input type="file" id="file" accept="audio/*,.flac,.wav,.mp3,.m4a,.aiff,.aif,.ogg,.opus" hidden>
+  <input type="file" id="files" accept="audio/*,.flac,.wav,.mp3,.m4a,.aiff,.aif,.ogg,.opus" multiple hidden>
+</header>
+
+<p id="news" role="status" hidden></p>
+<main>
+  <section id="settings" hidden>
+    <div class="title"><h2>Ajustes</h2></div>
+    <div class="panel need">
+      <h3>Espacio</h3>
+      <p>Las canciones que abres se borran al cerrar el programa, salvo las que guardas. Tus archivos originales y lo que ya has descargado no se tocan.</p>
+      <p id="stotal"></p>
+      <ul id="slist"></ul>
+      <div class="actions"><button id="swipe" hidden>Eliminar todas las guardadas</button></div>
+    </div>
+    <div class="panel need">
+      <h3>Actualizaciones</h3>
+      <p>Versión <span id="ver"></span>. El programa busca una nueva cada vez que se abre y la instala solo. Escribe el repositorio público de GitHub donde está.</p>
+      <div class="actions"><input id="repo" type="text" placeholder="usuario/extended-studio" aria-label="Repositorio de GitHub" spellcheck="false"><button id="reposave" class="primary">Guardar y comprobar</button></div>
+      <p id="repomsg" role="status"></p>
+    </div>
+  </section>
+
+  <section id="batch" hidden>
+    <div class="title">
+      <h2>Varias canciones</h2>
+      <p>Elige qué quieres, añade las canciones y déjalo trabajando. Cada una se guarda sola al terminar.</p>
+    </div>
+    <div class="panel" id="bopts">
+      <div class="cols three">
+        <fieldset>
+          <legend>Qué hacer</legend>
+          <label class="check"><input type="checkbox" id="b_extended" checked> Crear extended</label>
+          <label class="check"><input type="checkbox" id="b_stems"> Separar pistas y guardarlas</label>
+          <label>Calidad <select data-quality><option value="fast">Rápida</option><option value="high">Alta</option><option value="max">Máxima (la más lenta)</option></select></label>
+          <label>Formato <select id="b_fmt"><option value="wav24">WAV</option><option value="flac">FLAC</option><option value="mp3">MP3 320 kbps</option></select></label>
+        </fieldset>
+        <fieldset id="b_in">
+          <legend>Intro</legend>
+          <label>Estilo <select id="b_intro_style"></select></label>
+          <label>Compases <select id="b_intro_bars"><option>4</option><option>8</option><option selected>16</option><option>32</option></select></label>
+          <label>Transición <select id="b_mix_bars"><option value="2">Corta: 2 compases</option><option value="4" selected>Suave: 4 compases</option><option value="8">Larga: 8 compases</option><option value="0">Corte directo</option></select></label>
+        </fieldset>
+        <fieldset id="b_out">
+          <legend>Outro</legend>
+          <label>Estilo <select id="b_outro_style"></select></label>
+          <label>Compases <select id="b_outro_bars"><option>4</option><option>8</option><option selected>16</option><option>32</option></select></label>
+        </fieldset>
+      </div>
+      <label class="check"><input type="checkbox" id="b_keep"> Guardarlas también en la aplicación para retocarlas (unos 70 MB por canción)</label>
+      <div class="actions"><button id="badd" class="primary">Añadir canciones</button><button id="bfolder">Abrir la carpeta de resultados</button></div>
+      <p class="hint" id="bwhere"></p>
+    </div>
+    <p id="berror" role="alert" hidden></p>
+    <div id="bbox" hidden>
+      <div class="head"><h3 id="bcount" role="status"></h3><span class="actions"><button id="bcancel" class="quiet">Cancelar las pendientes</button><button id="bclear" class="quiet">Limpiar la lista</button></span></div>
+      <progress id="btotal" max="1" value="0" aria-label="Progreso total"></progress>
+      <ul id="blist"></ul>
+    </div>
+  </section>
+
+  <section id="empty">
+    <button id="drop">
+      <strong>Arrastra una canción aquí, o varias a la vez</strong>
+      <span>o haz clic para buscarla. WAV, FLAC o AIFF para la mejor calidad; también MP3 y M4A.</span>
+    </button>
+    <p>El audio se procesa en este ordenador y no se sube a ningún sitio.</p>
+  </section>
+
+  <section id="work" hidden>
+    <div class="title split">
+      <div><h2 id="name"></h2><p id="facts"></p></div>
+      <div class="actions"><span id="savednote"></span><button id="keep">Guardar</button><button id="remove" class="quiet">Eliminar</button></div>
+    </div>
+    <div id="guide">
+      <ol id="steps"><li>Abrir canción</li><li>Comprobar el ritmo</li><li>Crear extended o separar pistas</li><li>Descargar</li></ol>
+      <p id="next"></p>
+    </div>
+
+    <div id="job" role="status" hidden>
+      <div class="jobline"><span id="jobmsg"></span><span id="jobpct"></span></div>
+      <progress id="jobbar" max="1" value="0"></progress>
+    </div>
+    <p id="error" role="alert" hidden></p>
+
+    <div id="gridbar" class="bar" hidden>
+      <label class="bpm">BPM <input id="bpm" type="number" min="40" max="240" step="0.01"></label>
+      <div class="group"><button id="half" title="Mitad de tempo">÷2</button><button id="double" title="Doble de tempo">×2</button></div>
+      <div class="group" role="group" aria-label="Mover el compás 1"><button id="beatL" aria-label="Un tiempo antes">◀</button><span>Compás 1</span><button id="beatR" aria-label="Un tiempo después">▶</button></div>
+      <div class="group" role="group" aria-label="Ajuste fino del grid"><button id="msL" aria-label="1 milisegundo antes" title="1 ms (Mayús: 10 ms)">◀</button><span>1 ms</span><button id="msR" aria-label="1 milisegundo después" title="1 ms (Mayús: 10 ms)">▶</button></div>
+      <button id="here" title="Empieza a contar compases en el cursor. Útil si hay un compás cortado">Compás en el cursor</button>
+      <button id="click" aria-pressed="false">Metrónomo</button>
+      <button id="reset" class="quiet">Restablecer</button>
+      <span id="conf"></span>
+      <div class="group end"><button id="zout" aria-label="Alejar">−</button><button id="zfit" title="Volver al zoom normal">Zoom</button><button id="zin" aria-label="Acercar">+</button></div>
+    </div>
+
+    <div id="wavebox"><canvas id="wave" tabindex="0" aria-label="Onda ampliada con el grid: compases en rojo y tiempos en gris. Arrastra para moverte, rueda para el zoom."></canvas><canvas id="over" aria-label="Canción entera. Clic para ir a un punto."></canvas></div>
+
+    <p id="speed"></p>
+    <div id="tools" hidden>
+      <section class="panel" id="ext">
+        <h3>Versión extended</h3>
+        <div class="need" id="extneed">
+          <p>Intro instrumental, la canción original y outro solo con la voz. Después podrás cambiarlo todo.</p>
+          <div class="actions"><label>Calidad <select data-quality><option value="fast">Rápida</option><option value="high">Alta</option><option value="max">Máxima (la más lenta)</option></select></label><button id="make" class="primary">Crear extended</button></div>
+        </div>
+        <div class="ready" id="extready">
+        <div id="strip" aria-hidden="true"></div>
+        <div class="cols">
+          <fieldset>
+            <legend>Intro</legend>
+            <label>Estilo
+              <select id="intro_style">
+                <option value="instrumental">Instrumental</option>
+                <option value="progresiva">Progresiva: batería, bajo, todo</option>
+                <option value="bateria">Solo batería</option>
+                <option value="ninguna">Sin intro</option>
+              </select></label>
+            <label>Compases <select id="intro_bars"><option>4</option><option>8</option><option>16</option><option>32</option></select></label>
+            <label>Bucle de <select id="inst_len"><option value="2">2 compases</option><option value="4">4 compases</option><option value="8">8 compases</option><option value="16">16 compases</option></select></label>
+          </fieldset>
+          <fieldset>
+            <legend>Outro</legend>
+            <label>Estilo
+              <select id="outro_style">
+                <option value="acapella">Solo voz (acapella out)</option>
+                <option value="voz_bateria">Voz y batería, luego solo voz</option>
+                <option value="instrumental">Instrumental</option>
+                <option value="regresiva">Regresiva: todo, bajo, batería</option>
+                <option value="bateria">Solo batería</option>
+                <option value="ninguna">Sin outro</option>
+              </select></label>
+            <label>Compases <select id="outro_bars"><option>4</option><option>8</option><option>16</option><option>32</option></select></label>
+            <label>Frase de voz <select id="voice_len"><option value="4">4 compases</option><option value="8">8 compases</option><option value="16">16 compases</option></select></label>
+          </fieldset>
+        </div>
+        <label class="line">Transición entre partes <select id="mix_bars"><option value="2">Corta: 2 compases</option><option value="4">Suave: 4 compases</option><option value="8">Larga: 8 compases</option><option value="0">Corte directo</option></select></label>
+        <p class="hint">En la onda pequeña, arrastra <b class="i">Base</b> y <b class="v">Voz</b> para elegir de dónde salen la intro y la outro, y las marcas <b>Entra</b> y <b>Sale</b> para decidir qué parte del original se usa.</p>
+        <div id="rjob" role="status" hidden>
+          <div class="jobline"><span id="rmsg"></span><span id="rpct"></span></div>
+          <progress id="rbar" max="1" value="0" aria-label="Progreso de la extended"></progress>
+        </div>
+        <div class="actions">
+          <button id="render" class="primary">Crear extended</button>
+          <button id="auto" class="quiet">Volver a la propuesta automática</button>
+          <label id="fmtxl" hidden>Formato <select id="fmtx"><option value="wav24">WAV</option><option value="flac">FLAC</option><option value="mp3">MP3 320 kbps</option></select></label>
+          <a id="dlext" class="btn" hidden>Descargar extended</a>
+        </div>
+        </div>
+      </section>
+
+      <section class="panel" id="stems">
+        <div class="need" id="stemneed">
+          <h3>Separar pistas</h3>
+          <p>Voz, instrumental, batería, bajo y melodía, para escucharlas y descargarlas por separado. No hace falta crear la extended.</p>
+          <div class="actions"><label>Calidad <select data-quality><option value="fast">Rápida</option><option value="high">Alta</option><option value="max">Máxima (la más lenta)</option></select></label><button id="separate" class="primary">Separar pistas</button></div>
+        </div>
+        <div id="stemready">
+        <div class="head"><h3>Pistas separadas</h3>
+          <label>Formato <select id="fmt"><option value="wav24">WAV</option><option value="flac">FLAC</option><option value="mp3">MP3 320 kbps</option></select></label>
+        </div>
+        <ul id="stemlist"></ul>
+        <div class="actions"><a id="dlall" class="btn">Descargar todas (ZIP)</a>
+          <button id="again" class="quiet">Separar otra vez en calidad máxima</button></div>
+        </div>
+      </section>
+    </div>
+  </section>
+</main>
+
+<footer id="player" hidden>
+  <button id="play" class="primary" aria-label="Reproducir">▶</button>
+  <div class="group" id="sources" role="group" aria-label="Qué se escucha">
+    <button data-src="mix" aria-pressed="true">Original</button>
+    <button data-src="stems">Pistas</button>
+    <button data-src="extended">Extended</button>
+  </div>
+  <span id="barpos" title="Compás y tiempo">–</span>
+  <span id="clock">0:00 / 0:00</span>
+  <input id="seek" type="range" min="0" max="1" step="0.0001" value="0" aria-label="Posición">
+  <span class="group" id="jumps"><button id="jin">Ir a la entrada</button><button id="jout">Ir a la salida</button></span>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>
