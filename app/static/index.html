@@ -3,38 +3,50 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Extended Studio</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M1 6h3v4H1zM5 2h6v12H5zM12 6h3v4h-3z' fill='%23ff7d5c'/></svg>">
+<title>DJ Studio Extended</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M1 6h2v4H1zM4 4h2v8H4z' fill='%232fd3c3'/><path d='M7 1h2v14H7z' fill='%23f1f4f8'/><path d='M10 4h2v8h-2zM13 6h2v4h-2z' fill='%23ff6a45'/></svg>">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
-  <h1>Extended Studio</h1>
-  <select id="songs" aria-label="Canciones guardadas"></select>
-  <button id="open">Abrir canción</button>
-  <button id="many" aria-pressed="false">Varias canciones</button>
-  <button id="hot" aria-pressed="false">Hot cues</button>
-  <button id="cfg" aria-pressed="false">Ajustes</button>
+  <h1><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="12" width="4" height="8" rx="2" fill="#2fd3c3"/><rect x="8" y="8" width="4" height="16" rx="2" fill="#2fd3c3"/><rect x="14" y="3" width="4" height="26" rx="2" fill="#f1f4f8"/><rect x="20" y="8" width="4" height="16" rx="2" fill="#ff6a45"/><rect x="26" y="12" width="4" height="8" rx="2" fill="#ff6a45"/></svg><span>DJ Studio <b>Extended</b></span></h1>
+  <button id="open" class="primary"><span>Abrir canción</span></button>
+  <nav aria-label="Secciones">
+    <button id="deck"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h2M7 7v10M11 3v18M15 8v8M19 5v14M22 12h-1"/></svg><span>Estudio</span><b class="badge" hidden></b></button>
+    <button id="many"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h11M4 12h11M4 18h7M18 9v8.5M18 9l3-1M18 17.5a2 2 0 1 1-4 0 2 2 0 0 1 4 0"/></svg><span>Varias canciones</span><b class="badge" hidden></b></button>
+    <button id="hot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg><span>Hot cues</span><b class="badge" hidden></b></button>
+    <button id="lib"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5h6l2 2h10v12H3zM3 11h18"/></svg><span>Mis canciones</span><b class="badge" hidden></b></button>
+    <button id="cfg"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5"/></svg><span>Ajustes</span><b class="badge" hidden></b></button>
+  </nav>
+  <label class="recent">Canción abierta<select id="songs" aria-label="Cambiar de canción"></select></label>
   <input type="file" id="file" accept="audio/*,.flac,.wav,.mp3,.m4a,.aiff,.aif,.ogg,.opus" hidden>
   <input type="file" id="files" accept="audio/*,.flac,.wav,.mp3,.m4a,.aiff,.aif,.ogg,.opus" multiple hidden>
   <input type="file" id="xml" accept=".xml" hidden>
 </header>
 
+<div id="stage">
 <p id="news" role="status" hidden></p>
 <main>
+  <section id="library" hidden>
+    <div class="title split">
+      <div><h2>Mis canciones</h2><p>Lo que el programa tiene guardado en este ordenador. Eliminar una canción de aquí no toca tu archivo original ni lo que ya has descargado.</p></div>
+      <div class="actions"><button id="lfolder">Abrir la carpeta del programa</button></div>
+    </div>
+    <p id="lerror" role="alert" hidden></p>
+    <div class="panel need">
+      <div class="split"><p id="stotal" role="status"></p><input id="lfind" type="text" placeholder="Buscar canción" aria-label="Buscar canción" spellcheck="false"></div>
+      <div class="actions" id="lbar"><label class="check"><input type="checkbox" id="lall"> Marcar todas</label><button id="swipe" disabled>Eliminar las marcadas</button></div>
+      <ul id="slist"></ul>
+      <p class="hint">Las canciones que abres en MP3 se guardan en MP3, con sus pistas a 320 kbps. Las que abres en WAV, FLAC o AIFF se guardan sin pérdida y ocupan más.</p>
+    </div>
+  </section>
+
   <section id="settings" hidden>
     <div class="title"><h2>Ajustes</h2></div>
     <div class="panel need">
-      <h3>Espacio</h3>
-      <p>Las canciones que abres se borran al cerrar el programa, salvo las que guardas. Tus archivos originales y lo que ya has descargado no se tocan.</p>
-      <p id="stotal"></p>
-      <ul id="slist"></ul>
-      <div class="actions"><button id="swipe" hidden>Eliminar todas las guardadas</button></div>
-    </div>
-    <div class="panel need">
       <h3>Actualizaciones</h3>
       <p>Versión <span id="ver"></span>. El programa busca una nueva cada vez que se abre y la instala solo. Escribe el repositorio público de GitHub donde está.</p>
-      <div class="actions"><input id="repo" type="text" placeholder="usuario/extended-studio" aria-label="Repositorio de GitHub" spellcheck="false"><button id="reposave" class="primary">Guardar y comprobar</button></div>
+      <div class="actions"><input id="repo" type="text" placeholder="usuario/repositorio" aria-label="Repositorio de GitHub" spellcheck="false"><button id="reposave" class="primary">Guardar y comprobar</button></div>
       <p id="repomsg" role="status"></p>
     </div>
   </section>
@@ -119,7 +131,7 @@
           <label>Compases <select id="b_outro_bars"><option>4</option><option>8</option><option selected>16</option><option>32</option></select></label>
         </fieldset>
       </div>
-      <label class="check"><input type="checkbox" id="b_keep"> Guardarlas también en la aplicación para retocarlas (unos 70 MB por canción)</label>
+      <label class="check"><input type="checkbox" id="b_keep"> Guardarlas también en la aplicación para retocarlas (unos 40 MB por canción si es MP3, más si es WAV o FLAC)</label>
       <div class="actions"><button id="badd" class="primary">Añadir canciones</button><button id="bfolder">Abrir la carpeta de resultados</button></div>
       <p class="hint" id="bwhere"></p>
     </div>
@@ -133,6 +145,7 @@
 
   <section id="empty">
     <button id="drop">
+      <canvas id="hero" aria-hidden="true"></canvas>
       <strong>Arrastra una canción aquí, o varias a la vez</strong>
       <span>o haz clic para buscarla. WAV, FLAC o AIFF para la mejor calidad; también MP3 y M4A.</span>
     </button>
@@ -243,7 +256,8 @@
 </main>
 
 <footer id="player" hidden>
-  <button id="play" class="primary" aria-label="Reproducir">▶</button>
+  <button id="play" aria-label="Reproducir"><span id="disc" aria-hidden="true"></span><span id="playicon" aria-hidden="true">▶</span></button>
+  <div id="beats" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
   <div class="group" id="sources" role="group" aria-label="Qué se escucha">
     <button data-src="mix" aria-pressed="true">Original</button>
     <button data-src="stems">Pistas</button>
@@ -252,8 +266,10 @@
   <span id="barpos" title="Compás y tiempo">–</span>
   <span id="clock">0:00 / 0:00</span>
   <input id="seek" type="range" min="0" max="1" step="0.0001" value="0" aria-label="Posición">
+  <canvas id="vu" aria-hidden="true"></canvas>
   <span class="group" id="jumps"><button id="jin">Ir a la entrada</button><button id="jout">Ir a la salida</button></span>
 </footer>
+</div>
 <script src="app.js"></script>
 </body>
 </html>

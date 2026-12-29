@@ -29,7 +29,7 @@ const player = {
     return song?.duration || 0;
   },
   now() { return this.playing ? Math.min(this.duration, this.pos + Math.max(0, this.ctx.currentTime - this.t0)) : this.pos; },
-  init() { if (!this.ctx) { this.ctx = new AudioContext(); this.out = this.ctx.createGain(); this.out.connect(this.ctx.destination); } },
+  init() { if (!this.ctx) { this.ctx = new AudioContext(); this.out = this.ctx.createGain(); this.out.connect(this.ctx.destination); this.ear = this.ctx.createAnalyser(); this.ear.fftSize = 1024; this.out.connect(this.ear); } },
   async buffer(name) {
     this.init();
     const id = song.id, key = name === "extended" ? "extended" + song.extended.version : name;
@@ -254,7 +254,7 @@ function fit(c, g) {
   if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h); g.font = FONT; g.textBaseline = "middle"; return [w, h, d];
 }
 function flag(g, f, x, y, h) {
-  g.fillStyle = "#fff"; g.fillRect(x - 1, y, 2, h); g.fillRect(f.side > 0 ? x : x - 46, y, 46, 18); g.fillStyle = "#14161a"; g.fillText(f.label, f.side > 0 ? x + 7 : x - 39, y + 10);
+  g.fillStyle = "#fff"; g.fillRect(x - 1, y, 2, h); g.fillRect(f.side > 0 ? x : x - 46, y, 46, 18); g.fillStyle = "#0b0d12"; g.fillText(f.label, f.side > 0 ? x + 7 : x - 39, y + 10);
 }
 function draw() {
   const [w, h, d] = fit(cv, g2); if (!w) return;
@@ -274,7 +274,7 @@ function draw() {
       } else if (px > 60) { g2.fillStyle = "rgba(11,12,14,.75)"; g2.fillRect(x - 1.5, TOP, 3, wh); g2.fillStyle = GREY; g2.fillRect(x - .5, TOP, 1, wh); g2.fillStyle = "#c3cad3"; g2.fillRect(x - .5, TOP - 4, 1, 5); g2.fillRect(x - .5, TOP + wh - 1, 1, 5); }
     }
   }
-  for (const p of parts()) { const x0 = Math.max(0, X(p.a)), x1 = Math.min(w, X(p.b)); if (x1 > x0) { g2.fillStyle = p.color; g2.fillRect(x0, h - 14, x1 - x0, 14); if (x1 - x0 > 60) { g2.fillStyle = "#14161a"; g2.fillText(p.label, x0 + 7, h - 7); } } }
+  for (const p of parts()) { const x0 = Math.max(0, X(p.a)), x1 = Math.min(w, X(p.b)); if (x1 > x0) { g2.fillStyle = p.color; g2.fillRect(x0, h - 14, x1 - x0, 14); if (x1 - x0 > 60) { g2.fillStyle = "#0b0d12"; g2.fillText(p.label, x0 + 7, h - 7); } } }
   for (const f of flags()) { const x = X(f.t); if (x > -50 && x < w + 50) flag(g2, f, x, TOP, wh); }
   const c = Math.round(w / 2); g2.fillStyle = "#fff"; g2.fillRect(c - 1, 0, 2, h); // cursor
   g2.beginPath(); g2.moveTo(c - 7, 0); g2.lineTo(c + 7, 0); g2.lineTo(c, 9); g2.moveTo(c - 7, h); g2.lineTo(c + 7, h); g2.lineTo(c, h - 9); g2.fill();
@@ -290,12 +290,12 @@ function drawOver() {
     }
     g3.drawImage(W.over, 0, 0, w, OW);
   }
-  for (const p of parts()) { g3.fillStyle = p.color; g3.fillRect(X(p.a), OW + 5, X(p.b) - X(p.a) - 2, LANE - 4); g3.fillStyle = "#14161a"; g3.fillText(p.label, X(p.a) + 7, OW + 5 + 9); }
+  for (const p of parts()) { g3.fillStyle = p.color; g3.fillRect(X(p.a), OW + 5, X(p.b) - X(p.a) - 2, LANE - 4); g3.fillStyle = "#0b0d12"; g3.fillText(p.label, X(p.a) + 7, OW + 5 + 9); }
   const f = flags(); g3.fillStyle = "rgba(19,21,24,.74)";
   for (const q of f) { const x = X(q.t); if (q.side > 0) g3.fillRect(0, 0, x, OW); else g3.fillRect(x, 0, w - x, OW); }
   for (const r of regions()) {
     const y = OW + 5 + r.lane * LANE, a = X(r.a), b = X(r.b); g3.fillStyle = r.color; g3.beginPath(); g3.roundRect(a, y, Math.max(6, b - a), LANE - 4, 4); g3.fill();
-    if (b - a > 40) { g3.fillStyle = "#14161a"; g3.fillText(r.label, a + 7, y + 9); } else if (b < w - 40) g3.fillText(r.label, b + 5, y + 9); else g3.fillText(r.label, a - 32, y + 9);
+    if (b - a > 40) { g3.fillStyle = "#0b0d12"; g3.fillText(r.label, a + 7, y + 9); } else if (b < w - 40) g3.fillText(r.label, b + 5, y + 9); else g3.fillText(r.label, a - 32, y + 9);
   }
   for (const q of f) flag(g3, q, X(q.t), 0, OW);
   g3.strokeStyle = "rgba(255,255,255,.75)"; g3.lineWidth = 1; g3.strokeRect(X(vis - span / 2) + .5, .5, X(span), OW - 1); g3.fillStyle = "#fff"; g3.fillRect(X(vis) - 1, 0, 2, OW);
@@ -335,7 +335,7 @@ for (const c of [cv, ov]) {
   };
   c.onpointercancel = () => drag = null;
 }
-new ResizeObserver(() => stale = true).observe($("wavebox"));
+new ResizeObserver(() => stale = true).observe($("wavebox")); addEventListener("resize", () => { if (!$("empty").hidden) hero(); });
 
 // ---------- Interfaz ----------
 const FIELDS = ["mix_bars", "intro_style", "intro_bars", "inst_len", "outro_style", "outro_bars", "voice_len"];
@@ -396,7 +396,7 @@ function ui() {
   $("player").hidden = place !== "song"; $("keep").textContent = song.saved ? "Guardada ✓" : "Guardar"; $("keep").setAttribute("aria-pressed", song.saved); $("savednote").textContent = song.saved ? "" : "Sin guardar: se borra al cerrar"; $("remove").disabled = busy;
   document.querySelectorAll("[data-src]").forEach(b => { b.setAttribute("aria-pressed", b.dataset.src === player.src); b.disabled = b.dataset.src === "stems" ? !song.separated : b.dataset.src === "extended" ? !song.extended : false; });
   $("jumps").hidden = !song.extended || player.src !== "extended";
-  $("play").textContent = player.playing ? "❚❚" : "▶"; $("play").setAttribute("aria-label", player.playing ? "Pausa" : "Reproducir");
+  $("playicon").textContent = player.playing ? "❚❚" : "▶"; document.body.classList.toggle("playing", player.playing); $("play").setAttribute("aria-label", player.playing ? "Pausa" : "Reproducir");
   const heard = player.src === "stems", solo = STEMS.filter(([k]) => player.state[k].solo).map(([k]) => k), inst = solo.join() === "drums,bass,other";
   document.querySelectorAll("#stemlist [data-act]").forEach(b => { const k = b.dataset.k; const on = k === "instrumental" ? inst : player.state[k][b.dataset.act]; b.setAttribute("aria-pressed", on); if (b.dataset.act === "mute") b.textContent = on ? "Quitada" : "Quitar"; });
   document.querySelectorAll("#stemlist li").forEach(li => { const k = li.dataset.row; li.classList.toggle("off", heard && (k === "instrumental" ? solo.length > 0 && !inst : !player.level(k))); });
@@ -462,7 +462,10 @@ const render = guard(async () => { // el servidor la monta aparte y va diciendo 
   if (song?.id !== id) return; song.job = m.job; ui(); poll();
 });
 $("render").onclick = () => { autoRender = false; render(); };
-$("auto").onclick = () => { params = { ...song.suggest }; dirty = true; ui(); };
+$("auto").onclick = guard(async () => { // las canciones de una versión anterior reciben la propuesta de ahora
+  if (song.suggest_algo !== song.algo) { $("auto").disabled = true; const id = song.id, m = await api(`/${id}/suggest`, "POST"); if (song?.id !== id) return; song.suggest = m.suggest; song.suggest_algo = m.suggest_algo; }
+  params = initial({ suggest: song.suggest }); dirty = true; ui();
+});
 const doSeparate = q => guard(async () => { await flushGrid(); song = await api(`/${song.id}/separate`, "POST", { quality: q() }); ui(); poll(); });
 const qualities = document.querySelectorAll("[data-quality]"), setQuality = v => qualities.forEach(q => q.value = v);
 qualities.forEach(q => q.onchange = () => { localStorage.quality = q.value; setQuality(q.value); });
@@ -496,9 +499,9 @@ async function list() {
 }
 $("songs").onchange = guard(async e => { if (e.target.value) { if (savePending) await flushGrid(); await show(await api("/" + e.target.value)); } });
 const upload = guard(async f => {
-  if (!f) return; if (savePending) await flushGrid(); $("open").disabled = $("drop").disabled = true; $("open").textContent = "Abriendo…";
+  if (!f) return; if (savePending) await flushGrid(); $("open").disabled = $("drop").disabled = true; $("open").firstElementChild.textContent = "Abriendo…";
   try { const d = new FormData(); d.append("file", f); await show(await api("", "POST", d)); }
-  finally { $("open").disabled = $("drop").disabled = false; $("open").textContent = "Abrir canción"; $("file").value = ""; }
+  finally { $("open").disabled = $("drop").disabled = false; $("open").firstElementChild.textContent = "Abrir canción"; $("file").value = ""; }
 });
 const opened = l => /\.xml$/i.test(l[0].name) ? copenFile(l[0]) : l.length > 1 || !$("batch").hidden ? addMany([...l]) : upload(l[0]);
 $("open").onclick = $("drop").onclick = () => $("file").click();
@@ -527,15 +530,24 @@ async function bapi(path = "", method = "GET", body) {
   const r = await fetch("/api/batch" + path, { method, body }), j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : "Ha fallado la operación"); return j;
 }
-function view(name) { // "song", "batch" (varias canciones), "cues" o "settings"
-  place = name; const other = name !== "song"; if (other && player.playing) player.pause();
-  $("cues").hidden = name !== "cues"; $("hot").setAttribute("aria-pressed", name === "cues"); if (name !== "cues") hush();
-  $("batch").hidden = name !== "batch"; $("settings").hidden = name !== "settings"; $("many").setAttribute("aria-pressed", name === "batch"); $("cfg").setAttribute("aria-pressed", name === "settings");
-  $("work").hidden = $("player").hidden = other || !song; $("empty").hidden = other || !!song; stale = true;
-  if (name === "batch") bpoll(); if (name === "settings") settings(); if (name === "cues") cload();
+const PLACES = { song: ["deck"], batch: ["many", "batch"], cues: ["hot", "cues"], library: ["lib", "library"], settings: ["cfg", "settings"] }; // [botón, sección]
+function view(name) {
+  place = name; const other = name !== "song"; if (other && player.playing) player.pause(); if (name !== "cues") hush();
+  for (const k in PLACES) { const [b, s] = PLACES[k]; if (k === name) $(b).setAttribute("aria-current", "page"); else $(b).removeAttribute("aria-current"); if (s) $(s).hidden = k !== name; }
+  $("work").hidden = $("player").hidden = other || !song; $("empty").hidden = other || !!song; stale = true; if (!$("empty").hidden) hero();
+  if (name === "batch") bpoll(); if (name === "library") library(); if (name === "cues") cload(); scrollTo(0, 0);
 }
-$("many").onclick = () => view(place === "batch" ? "song" : "batch");
-$("cfg").onclick = () => view(place === "settings" ? "song" : "settings");
+for (const k in PLACES) $(PLACES[k][0]).onclick = () => view(k);
+function badge(id, n) { const b = $(id).querySelector(".badge"); b.textContent = n || ""; b.hidden = !n; }
+function hero() { // lo que hace el programa, en un dibujo: intro, canción y outro
+  const c = $("hero"), d = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight; if (!w) return; c.width = w * d; c.height = h * d; const g = c.getContext("2d"); g.scale(d, d);
+  const step = 6, n = Math.floor(w / step);
+  for (let i = 0; i < n; i++) {
+    const x = i / n, kick = Math.exp(-(i % 8) / 2.2), wob = .5 + .5 * Math.sin(i * 1.7) * Math.cos(i * .53), intro = x < .26, outro = x > .76;
+    const a = intro ? .22 + .5 * kick * (.4 + x * 2.2) : outro ? (.18 + .5 * wob) * (1 - (x - .76) * 2.6) : .34 + .42 * kick + .24 * wob;
+    g.fillStyle = intro ? C.inst : outro ? C.voice : C.text; g.beginPath(); const y = Math.max(2, a * h * .48); g.roundRect(i * step + 1, h / 2 - y, step - 2.5, 2 * y, 2); g.fill();
+  }
+}
 async function addMany(files) {
   view("batch"); bfail(null); if ($("badd").disabled) return bfail(new Error("Marca al menos una opción: crear extended o separar pistas."));
   const options = JSON.stringify({ ...Object.fromEntries(BF.map(k => [k.slice(2), bval(k)])), quality: quality() }), first = !copying.length;
@@ -558,7 +570,7 @@ async function bpoll() {
 }
 function blist() {
   const l = batch.items, on = l.filter(i => ["queued", "running"].includes(i.state)).length + copying.length, n = l.length + copying.length + refused.length, done = l.filter(i => i.state === "done").length;
-  $("many").textContent = on ? `Varias canciones (${on})` : "Varias canciones"; $("bbox").hidden = !n; $("bwhere").textContent = batch.folder ? `Los archivos se guardan en ${batch.folder}` : "";
+  badge("many", on); $("bbox").hidden = !n; $("bwhere").textContent = batch.folder ? `Los archivos se guardan en ${batch.folder}` : "";
   $("bcount").textContent = on ? `${done} de ${n} listas` : `Terminado: ${done} de ${n} listas`; $("btotal").value = n ? l.reduce((s, i) => s + (["queued", "running"].includes(i.state) ? i.progress : 1), refused.length) / n : 0;
   $("bcancel").hidden = !l.some(i => i.state === "queued") && copying.length < 2; $("bclear").hidden = !refused.length && !l.some(i => !["queued", "running"].includes(i.state));
   const row = (name, i) => {
@@ -603,7 +615,6 @@ const copenFile = ctry(async f => {
   $("copen").disabled = true; $("copen").textContent = "Abriendo…"; hush();
   try { const d = new FormData(); d.append("file", f); clibrary(await capi("/open", d), true); await cpoll(); } finally { $("copen").disabled = false; $("copen").textContent = clib?.loaded ? "Abrir otro archivo" : "Abrir el archivo de rekordbox"; }
 });
-$("hot").onclick = () => view(place === "cues" ? "song" : "cues");
 $("copen").onclick = () => $("xml").click();
 $("xml").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) copenFile(f); };
 function cfilter() {
@@ -646,7 +657,7 @@ function ctotals() {
   } else $("cleft").textContent = "";
 }
 function cmerge(s) {
-  crev = s.rev; cpend = s.pending; $("hot").textContent = cpend ? `Hot cues (${cpend})` : "Hot cues";
+  crev = s.rev; cpend = s.pending; badge("hot", cpend);
   for (const it of s.items) {
     const was = cstate.get(it.i); it.batch = was?.batch || ["queued", "running"].includes(it.state); cstate.set(it.i, it);
     const li = $("crows").querySelector(`[data-i="${it.i}"]`); if (li && clib?.loaded) li.replaceWith(crow(clib.tracks[it.i]));
@@ -686,37 +697,74 @@ const mega = b => b >= 1e9 ? (b / 1e9).toFixed(1).replace(".", ",") + " GB" : Ma
 async function erase(l) {
   for (const p of l) { if (song?.id === p.id) { player.clear(); clearTimeout(pollTimer); song = params = null; } await api("/" + p.id, "DELETE"); }
 }
-async function settings() {
-  const l = await fetch("/api/space").then(r => r.json()), kept = l.filter(p => p.saved);
-  $("stotal").textContent = l.length ? `Ahora mismo: ${mega(l.reduce((s, p) => s + p.size, 0))} en ${l.length} ${l.length === 1 ? "canción" : "canciones"}. Las guardadas se reducen a unos 70 MB al cerrar.` : "No hay canciones ocupando espacio."; $("swipe").hidden = !kept.length;
+let lsongs = [], lmarked = new Set();
+const lfail = e => { $("lerror").textContent = e ? e.message || String(e) : ""; $("lerror").hidden = !e; };
+const ltry = fn => async (...a) => { lfail(null); try { await fn(...a); } catch (e) { console.error(e); lfail(e); } };
+const openFolder = async path => { const r = await fetch(path, { method: "POST" }); if (!r.ok) throw new Error("No se ha podido abrir la carpeta."); };
+let ltimer = 0;
+const library = ltry(async () => {
+  clearTimeout(ltimer); const l = await fetch("/api/space").then(r => r.json()), same = $("slist").childElementCount && JSON.stringify(l) === JSON.stringify(lsongs); lsongs = l;
+  if (l.some(p => p.shrinking)) ltimer = setTimeout(() => { if (!$("library").hidden) library(); }, 2000); // el tamaño baja al terminar
+  if (same) return; lmarked = new Set([...lmarked].filter(i => lsongs.some(p => p.id === i))); lrows();
+});
+const lview = () => { const q = $("lfind").value.trim().toLowerCase(); return lsongs.filter(p => p.name.toLowerCase().includes(q)); };
+function lrows() {
+  const kept = lsongs.filter(p => p.saved), loose = lsongs.length - kept.length, l = lview();
+  $("stotal").textContent = !lsongs.length ? "Todavía no hay ninguna canción. Abre una y pulsa «Guardar» para que se quede aquí."
+    : (kept.length ? `${many(kept.length, "canción guardada", "canciones guardadas")}: ${mega(kept.reduce((s, p) => s + p.kept, 0))}.` : "No hay canciones guardadas.") + (loose ? ` ${many(loose, "abierta sin guardar, que se borrará", "abiertas sin guardar, que se borrarán")} al cerrar el programa.` : "");
+  $("lfind").hidden = lsongs.length < 6; $("lbar").hidden = !lsongs.length;
   $("slist").replaceChildren(...l.map(p => {
-    const li = document.createElement("li"), b = document.createElement("b"), s = document.createElement("span"), k = document.createElement("span"), x = document.createElement("button");
-    b.textContent = p.name; s.textContent = mega(p.size); k.textContent = p.saved ? "Guardada" : "Sin guardar"; x.textContent = "Eliminar"; x.onclick = async () => { if (confirm(`¿Eliminar «${p.name}» del programa?`)) await sdo([p]); }; li.append(b, s, k, x); return li;
+    const li = document.createElement("li"), c = document.createElement("input"), n = document.createElement("label"), i = document.createElement("small"), z = document.createElement("span"), a = document.createElement("span");
+    c.type = "checkbox"; c.id = n.htmlFor = "ls" + p.id; c.checked = lmarked.has(p.id); c.onchange = () => { c.checked ? lmarked.add(p.id) : lmarked.delete(p.id); lmarks(); };
+    n.textContent = p.name; i.textContent = [p.bpm && `${+p.bpm.toFixed(1)} BPM`, p.duration && mmss(p.duration), p.extended && "Extended", p.separated && "Pistas", p.lossy ? "Comprimida" : "Sin pérdida"].filter(Boolean).join(" · "); n.append(i);
+    z.className = "size"; z.textContent = !p.saved ? "Sin guardar" : p.shrinking ? "Pasando a MP3" : mega(p.kept); if (p.saved && p.size > p.kept * 1.1) z.title = `Ahora ocupa ${mega(p.size)}. Se reduce al cerrar el programa.`; z.classList.toggle("warn", !p.saved);
+    a.className = "actions"; const add = (text, fn, label) => { const b = document.createElement("button"); b.textContent = text; b.setAttribute("aria-label", `${label || text}: ${p.name}`); b.onclick = ltry(fn); a.append(b); };
+    add("Abrir", async () => { if (savePending) await flushGrid(); await show(await api("/" + p.id)); });
+    if (!p.saved) add("Guardar", async () => { await api(`/${p.id}/saved`, "PUT", { saved: true }); if (song?.id === p.id) song.saved = true; await library(); list(); });
+    add("Ver archivos", () => openFolder(`/api/projects/${p.id}/folder`));
+    add("Eliminar", async () => { if (confirm(`¿Eliminar «${p.name}» del programa, con sus pistas y su extended? Tu archivo original no se toca.`)) await ldrop([p]); });
+    li.append(c, n, z, a); return li;
   }));
-  $("swipe").onclick = async () => { if (confirm(`¿Eliminar las ${kept.length} canciones guardadas? Tus archivos originales y lo que ya has descargado no se tocan.`)) await sdo(kept); };
+  lmarks();
 }
-async function sdo(l) { try { await erase(l); } catch (e) { alert(e.message); } settings(); list(); }
+function lmarks() {
+  const l = lview(), on = l.filter(p => lmarked.has(p.id)).length; $("lall").checked = l.length > 0 && on === l.length; $("lall").indeterminate = on > 0 && on < l.length;
+  $("swipe").disabled = !lmarked.size; $("swipe").textContent = lmarked.size ? `Eliminar ${many(lmarked.size, "marcada", "marcadas")}` : "Eliminar las marcadas";
+}
+async function ldrop(l) { try { await erase(l); } finally { await library(); list(); } }
+$("lall").onchange = e => { for (const p of lview()) e.target.checked ? lmarked.add(p.id) : lmarked.delete(p.id); lrows(); };
+$("lfind").oninput = lrows; $("lfolder").onclick = ltry(() => openFolder("/api/library/folder"));
+$("swipe").onclick = ltry(async () => { const l = lsongs.filter(p => lmarked.has(p.id)); if (confirm(`¿Eliminar ${many(l.length, "canción", "canciones")} del programa? Tus archivos originales y lo que ya has descargado no se tocan.`)) await ldrop(l); });
 async function updates(method = "GET") {
   const opt = method === "PUT" ? { method, body: JSON.stringify({ repo: $("repo").value }), headers: { "Content-Type": "application/json" } } : {}, r = await fetch("/api/update", opt), u = await r.json();
   if (!r.ok) { $("repomsg").textContent = u.detail; return; }
   $("ver").textContent = u.version; if (document.activeElement !== $("repo")) $("repo").value = u.repo;
   $("repomsg").textContent = u.error || (u.newer ? `Hay una versión nueva: ${u.latest}. Cierra el programa y vuelve a abrirlo para instalarla.` : u.latest ? "Conectado. Tienes la última versión." : "Sin repositorio: no se buscan actualizaciones.");
-  $("news").hidden = !u.newer; $("news").textContent = u.newer ? `Hay una versión nueva de Extended Studio (${u.latest}). Se instalará sola la próxima vez que abras el programa.` : "";
+  $("news").hidden = !u.newer; $("news").textContent = u.newer ? `Hay una versión nueva de DJ Studio Extended (${u.latest}). Se instalará sola la próxima vez que abras el programa.` : "";
 }
 $("reposave").onclick = () => updates("PUT").catch(() => { }); updates().catch(() => { }); setInterval(() => updates().catch(() => { }), 3600e3);
 
 setInterval(() => player.tick(), 25);
-let last = 0, shown = "";
+let last = 0, shown = "", loud = 0;
+const vu = $("vu"), gv = vu.getContext("2d"), heard = new Float32Array(1024), LEDS = [...$("beats").children];
+function meter() { // nivel de lo que suena, como los vúmetros de la mesa
+  let top = 0; if (player.playing && player.ear) { player.ear.getFloatTimeDomainData(heard); for (const v of heard) if (Math.abs(v) > top) top = Math.abs(v); }
+  const was = loud; loud = Math.max(top, loud * .9); if (loud < .003 && was < .003 && !stale) return;
+  const [w, h] = fit(vu, gv), n = 14, lit = Math.max(0, 1 + 20 * Math.log10(loud + 1e-6) / 42) * n, gap = 3, bw = (w - gap * (n - 1)) / n;
+  for (let i = 0; i < n; i++) { gv.globalAlpha = i < lit ? 1 : .16; gv.fillStyle = i > n - 3 ? C.voice : i > n - 6 ? C.drums : C.inst; gv.fillRect(i * (bw + gap), 0, bw, h); }
+}
 (function frame(ms = 0) {
   const dt = Math.min(.1, (ms - last) / 1000); last = ms;
-  if (song) {
+  if (song && place === "song") {
+    meter();
     // el reloj del audio avanza a saltos: se suaviza y se descuenta lo que tarda en sonar
     const goal = player.playing ? Math.max(0, player.now() - Math.min(.3, player.ctx.outputLatency || 0)) : player.now(), was = vis;
     vis = player.playing && Math.abs(goal - vis) < .08 ? vis + dt + (goal - vis - dt) * .08 : goal;
     const n = player.now(); $("clock").textContent = `${mmss(n)} / ${mmss(player.duration)}`; if (!seeking) $("seek").value = player.duration ? n / player.duration : 0;
     if (stale || vis !== was) {
       stale = false; bpmField(); draw(); drawOver();
-      const k = song.grid ? lineAt(vis + .005) : -1, t = k >= 0 && lines()[k][2] ? `${lines()[k][2]}.${lines()[k][3]}` : "–"; if (t !== shown) $("barpos").textContent = shown = t;
+      const k = song.grid ? lineAt(vis + .005) : -1, t = k >= 0 && lines()[k][2] ? `${lines()[k][2]}.${lines()[k][3]}` : "–"; if (t !== shown) { $("barpos").textContent = shown = t; const b = +t.split(".")[1]; LEDS.forEach((e, i) => e.classList.toggle("on", i + 1 === b)); }
+      $("disc").style.transform = `rotate(${(vis * 200 % 360).toFixed(1)}deg)`; // 33⅓ vueltas por minuto
     }
   }
   requestAnimationFrame(frame);
@@ -725,4 +773,5 @@ guard(async () => {
   const sys = await fetch("/api/system").then(r => r.json()); setQuality(localStorage.quality || (sys.gpu ? "high" : "fast"));
   $("speed").textContent = sys.gpu ? `Se usa tu tarjeta ${sys.gpu}.` : "Este ordenador no tiene una tarjeta NVIDIA compatible: usa la rápida. Las otras pueden tardar media hora o más por canción.";
 })();
+view("song");
 guard(async () => { const l = await list(); const p = l.find(x => x.id === localStorage.last); if (p) await show(await api("/" + p.id)); })();
