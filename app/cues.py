@@ -4,6 +4,8 @@ Cada pad significa siempre lo mismo, para poder usarlo sin mirar la pantalla. Ar
 para entrar en la canción; abajo, los que sirven para salir de ella. Si una canción no tiene
 alguno, su pad se queda vacío. Todos caen en el primer tiempo de un compás.
 """
+import re
+
 import numpy as np
 
 from .analysis import bar_edges
@@ -197,3 +199,65 @@ def find(stems, mix, sr, grid):
             out.append({"key": k, "bar": int(i), "time": round(max(0.0, float(edges[i])), 4),
                         "name": label[0], "color": list(label[1])})
     return out
+
+
+# ---------- Los puntos de cada canción del programa ----------
+
+COLOR = {k: c for k, _, c in PADS}
+NAME = {k: n for k, n, _ in PADS}
+
+
+def _pads(found):
+    order = [k for k, _, _ in PADS]
+    return sorted(found, key=lambda c: order.index(c["key"]))
+
+
+def placed(found, grid):
+    """Con su momento exacto: si se mueve la cuadrícula, los puntos van con ella."""
+    e = bar_edges(grid)
+    return [{**c, "time": round(max(0.0, float(e[min(c["bar"], len(e) - 1)])), 4)} for c in found]
+
+
+def regrid(found, old, new):
+    """Lleva los puntos elegidos a mano al compás más cercano de otra cuadrícula."""
+    e, out = bar_edges(new)[:-1], {}
+    for c in placed(found, old):
+        out.setdefault(int(np.abs(e - c["time"]).argmin()), c)
+    return _pads([{**c, "bar": b} for b, c in out.items()])
+
+
+def for_extended(found, info, sr):
+    """Los mismos puntos en la extended, con su intro y su outro.
+
+    A marca el principio, B donde entra la canción y H donde empieza la outro.
+    """
+    part, o = {s["kind"]: s for s in info["sections"]}, info["original"]
+    lo, shift = o["src_start"] / sr, (o["out_start"] - o["src_start"]) / sr
+    hi, out = lo + o["length"] / sr, {}
+    if "intro" in part:
+        out["start"] = (0.0, NAME["start"], COLOR["start"])
+        out["beat"] = (part["original"]["start"], "Canción", COLOR["beat"])
+    if "outro" in part:
+        out["out"] = (part["outro"]["start"], "Outro", COLOR["out"])
+    by_key = {c["key"]: c for c in found}
+    for k in RANK:
+        c = by_key.get(k)
+        if c and k not in out and lo - 0.01 <= c["time"] < hi - 1 and all(abs(c["time"] + shift - t) > 1.5 for t, _, _ in out.values()):
+            out[k] = (max(0.0, c["time"] + shift), c["name"], c["color"])
+    return _pads([{"key": k, "time": round(float(t), 4), "name": n, "color": list(c)} for k, (t, n, c) in out.items()])
+
+
+def edited(new, times):
+    """Comprueba los puntos que llegan de la página y los ajusta al tiempo más cercano de `times`."""
+    out, times = {}, np.asarray(times, float)
+    for c in new:
+        k, t = c["key"], float(c["time"])
+        if k not in COLOR or k in out or not np.isfinite(t):
+            raise ValueError("Hot cue no válido")
+        color = c.get("color") or COLOR[k]
+        if len(color) != 3 or not all(isinstance(v, int) and 0 <= v < 256 for v in color):
+            raise ValueError("Hot cue no válido")
+        i = int(np.abs(times - t).argmin())
+        out[k] = {"key": k, "bar": i, "time": round(max(0.0, float(times[i])), 4),
+                  "name": re.sub(r"[\x00-\x1f]", "", str(c.get("name") or NAME[k]))[:40], "color": list(color)}
+    return _pads(out.values())

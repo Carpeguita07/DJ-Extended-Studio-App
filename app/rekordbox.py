@@ -14,14 +14,14 @@ import time
 import traceback
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 import numpy as np
 
-from . import analysis, audioio, batch, cues, separation
+from . import analysis, audioio, cues, exports, extend, separation
 
-COPIES = batch.OUT / "Copias de rekordbox"
-RESULT = batch.OUT / "Hot cues para rekordbox.xml"
+COPIES = exports.OUT / "Copias de rekordbox"
+RESULT = exports.OUT / "Hot cues para rekordbox.xml"
 MINE = ("DJ Studio Extended", "Extended Studio")        # el nombre de ahora y el de antes
 PAD = {k: n for n, (k, _, _) in enumerate(cues.PADS)}
 ACTIVE = ("queued", "running")
@@ -130,7 +130,7 @@ def open_export(data: bytes):
         if old.stat().st_size == len(data) and hashlib.sha256(old.read_bytes()).digest() == mark:
             _use(data, old.name, old.stat().st_mtime)
             return library()
-    path = batch._free(COPIES / f"rekordbox {time.strftime('%Y-%m-%d %H.%M.%S')}.xml")
+    path = exports.free(COPIES / f"rekordbox {time.strftime('%Y-%m-%d %H.%M.%S')}.xml")
     tmp = path.with_suffix(".parte")
     tmp.write_bytes(data)
     if tmp.read_bytes() != data:
@@ -463,3 +463,147 @@ def restore(name):
             raise ValueError("Los hot cues de esa copia son los mismos que tienes ahora: no hay nada que devolver.")
         title = _write(out, f"Hot cues de antes {time.strftime('%d-%m-%Y %H.%M', time.localtime(p.stat().st_mtime))}")
     return {"path": str(RESULT), "playlist": title, "songs": len(out), "empty": empty}
+
+
+# ---------- Canciones del programa ----------
+
+def _find(meta):
+    """Posición en la exportación de una canción abierta en el programa. La página no sabe su ruta: se busca por nombre y tamaño."""
+    if not lib:
+        return None
+    name, size, near = (meta.get("filename") or meta["name"]).casefold(), meta.get("bytes"), []
+    for i, el in enumerate(lib["tracks"]):
+        p = _place(el)
+        if p and name in (p.name.casefold(), p.stem.casefold()):
+            if size and el.get("Size") == str(size):
+                return i
+            if abs(float(el.get("TotalTime") or 0) - meta["duration"]) < 2:
+                near.append(i)
+    return near[0] if len(near) == 1 else None
+
+
+def songs():
+    """Canciones del programa que ya tienen hot cues, con su sitio en la colección si está abierta."""
+    from . import server
+    out = []
+    with lock:
+        for p in server.projects():
+            try:
+                m = server.load(p["id"])
+            except (server.HTTPException, OSError, ValueError):
+                continue
+            hot, ext = m.get("hot"), m.get("extended")
+            if not hot and not ext:
+                continue
+            eh = (ext or {}).get("hot") or {"list": []}
+            out.append({"id": m["id"], "name": m["name"], "bpm": m["grid"]["bpm"], "original": cues.placed(hot["list"], m["grid"]) if hot else [],
+                        "extended": eh["list"] if ext else None, "found": _find(m)})
+    return {"songs": out, "loaded": bool(lib), "pads": server.PADS}
+
+
+def tempo_marks(times, pos, end=None, tol=0.004):
+    """La cuadrícula como la escribe rekordbox: tramos de tempo fijo con dos decimales, sin separarse más de 4 ms."""
+    t, pos, out, i = np.asarray(times, float), np.asarray(pos, int), [], 0
+    brk = [*(np.flatnonzero(np.diff(pos) % 4 != 1) + 1), len(t)]        # compases incompletos: hay que volver a contar
+
+    def fits(a, b):                 # tiempos a..b incluidos
+        bpm = round(60 * (b - a) / (t[b] - t[a]), 2)
+        return bpm if np.abs(t[a:b + 1] - t[a] - np.arange(b - a + 1) * 60 / bpm).max() <= tol else None
+
+    for stop in brk:
+        while i < stop:
+            if i == stop - 1:       # un tiempo suelto: sigue al ritmo del que tiene al lado
+                j = i if i + 1 < len(t) else i - 1
+                bpm, last = round(60 / (t[j + 1] - t[j]), 2), i
+            else:
+                last, bpm = i + 1, round(60 / (t[i + 1] - t[i]), 2)
+                lo, hi = i + 1, stop - 1
+                if fits(i, hi):
+                    last, bpm = hi, fits(i, hi)
+                else:
+                    while lo < hi - 1:
+                        k = (lo + hi) // 2
+                        if fits(i, k):
+                            lo = k
+                        else:
+                            hi = k
+                    last, bpm = lo, fits(i, lo) or bpm
+            if not out or out[-1][1] != bpm or abs((t[i] - out[-1][0]) * bpm / 60 - round((t[i] - out[-1][0]) * bpm / 60)) * 60 / bpm > tol / 2 \
+                    or (out[-1][2] + round((t[i] - out[-1][0]) * bpm / 60)) % 4 != pos[i]:
+                out.append((float(t[i]), bpm, int(pos[i])))
+            i = last + 1
+    return out
+
+
+def _new_track(n, path, meta, info, sr, fmt):
+    """Ficha de una extended recién guardada, con su cuadrícula. Sus hot cues se añaden después."""
+    lead = audioio.LEAD / (sr if sr in audioio.MP3_RATES else 44100 if sr % 11025 == 0 else 48000) if fmt == "mp3" else 0.0
+    t, pos = extend.beat_times(info, (info.get("made") or meta)["grid"], sr)
+    kind, size = {"mp3": "MP3 File", "flac": "FLAC File"}.get(fmt, "WAV File"), path.stat().st_size
+    seconds = info["duration"] + lead
+    el = ET.Element("TRACK", {"TrackID": str(n), "Name": f"{meta['name']} (Extended)", "Artist": "", "Kind": kind, "Size": str(size),
+                              "TotalTime": str(int(seconds)), "AverageBpm": f"{meta['grid']['bpm']:.2f}", "DateAdded": time.strftime("%Y-%m-%d"),
+                              "BitRate": "320" if fmt == "mp3" else str(int(size * 8 / seconds / 1000)), "SampleRate": str(sr),
+                              "Location": "file://localhost/" + quote(str(path).replace("\\", "/"), safe="/:!'(),~*")})
+    for start, bpm, p in tempo_marks(t + lead, pos):
+        ET.SubElement(el, "TEMPO", {"Inizio": f"{start:.3f}", "Bpm": f"{bpm:.2f}", "Metro": "4/4", "Battito": str(p + 1)})
+    return el, lead
+
+
+def export(ids, extended, keep, fmt):
+    """Crea el archivo de rekordbox con los hot cues de canciones del programa.
+
+    De las extended se guarda antes el archivo que haya que importar. Las originales se buscan en la
+    colección abierta, para no perder su valoración, su cuadrícula ni sus comentarios.
+    """
+    from . import server
+    if not isinstance(ids, list) or not ids:
+        raise ValueError("Elige al menos una canción.")
+    if extended and fmt not in audioio.FORMATS:
+        raise ValueError("Formato no válido")
+    if not extended and not lib:
+        raise ValueError("Primero abre tu colección de rekordbox.")
+    out, missing, notes = [], [], []
+    for n, pid in enumerate(dict.fromkeys(map(str, ids)), 1):
+        meta = server.load(pid)
+        if extended:
+            info = meta["extended"]
+            if not info:
+                missing.append(meta["name"])
+                continue
+            path = next((q for f in (fmt, "wav24", "flac", "mp3") if (q := exports.saved(meta, "extended", f))), None)
+            kind = next((f for f in (fmt, "wav24", "flac", "mp3") if path and exports.saved(meta, "extended", f) == path), fmt)
+            if not path:
+                path, _ = exports.write(pid, "extended", fmt)
+            el, lead = _new_track(900000 + n, path, meta, info, meta["sr"], kind)
+            with lock:
+                known = next((t for t in lib.get("tracks", []) if _same(t) == _same(el)), None)
+            if known is not None:       # ya está en la colección: se respeta lo demás
+                old, tempo = copy.deepcopy(known), el.findall("TEMPO")
+                for q in old.findall("TEMPO"):
+                    old.remove(q)
+                for k, q in enumerate(tempo):
+                    old.insert(k, q)
+                el = old
+            hot = [{**c, "time": c["time"] + lead} for c in (info.get("hot") or {}).get("list", [])]
+            out.append(_merge(el, hot, keep))
+            continue
+        with lock:
+            i = _find(meta)
+            el = lib["tracks"][i] if i is not None else None
+        if el is None or not meta.get("hot") or _problem(el) == "Sin analizar en rekordbox":
+            missing.append(meta["name"])
+            continue
+        hot, warn = align(cues.placed(meta["hot"]["list"], meta["grid"]), meta["grid"], el, meta["duration"])
+        if warn:
+            notes.append(f"{meta['name']}: {warn}")
+        out.append(_merge(el, hot, keep))
+    if not out:
+        raise ValueError("Ninguna de esas canciones tiene todavía su versión extended." if extended
+                         else "No encuentro esas canciones en la colección. Añádelas a rekordbox, vuelve a exportarla y ábrela aquí.")
+    with lock:
+        log = _log()
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text(json.dumps(sorted(_written() | {_same(t) for t in out}), ensure_ascii=False), "utf-8")
+        title = _write(out, f"{'Extended' if extended else 'Canciones'} con hot cues {time.strftime('%d-%m-%Y %H.%M')}")
+    return {"path": str(RESULT), "playlist": title, "songs": len(out), "missing": missing, "notes": notes}

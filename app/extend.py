@@ -9,7 +9,7 @@ import numpy as np
 from scipy.ndimage import maximum_filter1d, uniform_filter1d
 from scipy.signal import butter, fftconvolve, sosfiltfilt
 
-from .analysis import HOP, bar_edges, onset_envelope
+from .analysis import HOP, _positions, bar_edges, onset_envelope
 
 XF = 0.012  # fundido (s) que termina justo en el primer tiempo, para no tocar el golpe
 
@@ -112,7 +112,8 @@ def _repetition(vocals, sr, edges):
     return f @ f.T
 
 
-def suggest(stems, mix, sr, grid, intro_bars=16, outro_bars=16):
+def suggest(stems, mix, sr, grid, intro_bars=16, outro_bars=16, inst_len=0, voice_len=0):
+    """inst_len y voice_len: compases del bucle y de la frase; con 0 se elige lo que mejor quede."""
     edges = bar_edges(grid)
     nb = len(edges) - 1
     lv = bar_levels(stems, mix, sr, grid)
@@ -143,6 +144,8 @@ def suggest(stems, mix, sr, grid, intro_bars=16, outro_bars=16):
     length = min(8, max(1, nb))
     while length > 4 and nb < length * 2:
         length //= 2
+    if inst_len:
+        length = max(1, min(inst_len, nb))
     def best_inst(length, target=len_in):
         best = (-1e9, 0)
         for s in range(0, nb - length + 1):
@@ -159,7 +162,7 @@ def suggest(stems, mix, sr, grid, intro_bars=16, outro_bars=16):
         return best
 
     score, intro_src = best_inst(length)
-    if length == 8 and voc[intro_src:intro_src + 8].any():
+    if not inst_len and length == 8 and voc[intro_src:intro_src + 8].any():
         # Cuatro compases limpios de voz valen más que ocho con restos
         score4, src4 = best_inst(4)
         if score4 > score + 1.5:
@@ -171,7 +174,7 @@ def suggest(stems, mix, sr, grid, intro_bars=16, outro_bars=16):
         out_src = best_inst(out_len, len_out)[1]
 
     # Fuente de voz: el estribillo (lo que más se repite, con energía y sin frases cortadas)
-    vlen = min(max(4, min(outro_bars, 16)), nb)
+    vlen = min(voice_len or max(4, min(outro_bars, 16)), nb)
     v = lv["vocals"]
     sim = _repetition(stems["vocals"], sr, edges)
     beat = float(np.median(np.diff(grid["beats"])))
@@ -203,7 +206,7 @@ def suggest(stems, mix, sr, grid, intro_bars=16, outro_bars=16):
 
     voice_src = best_voice(vlen)
     # Si queda demasiado silencio, mejor una frase más corta repetida
-    while vlen > 4 and voc[voice_src:voice_src + vlen].mean() < 0.75:
+    while not voice_len and vlen > 4 and voc[voice_src:voice_src + vlen].mean() < 0.75:
         vlen = max(4, vlen // 2)
         voice_src = best_voice(vlen)
     return {
@@ -216,6 +219,27 @@ def suggest(stems, mix, sr, grid, intro_bars=16, outro_bars=16):
         "mix_bars": MIX_BARS,
         "vocal_bars": [bool(b) for b in voc],
     }
+
+
+def beat_times(info, grid, sr):
+    """Tiempos de una extended ya montada y su posición en el compás (0-3)."""
+    b, o = np.asarray(grid["beats"], float), info["original"]
+    pos = _positions(len(b), grid.get("marks") or [0])
+    part = {s["kind"]: s for s in info["sections"]}
+    t, p = [], []
+    if "intro" in part:
+        k = np.arange(part["intro"]["bars"] * 4)
+        t.append(k * part["intro"]["end"] / len(k))
+        p.append(k % 4)
+    u = b + (o["out_start"] - o["src_start"]) / sr
+    on = (u >= part["original"]["start"] - .002) & (u < part["original"]["end"] - .02)
+    t.append(u[on])
+    p.append(pos[on])
+    if "outro" in part:
+        k = np.arange(part["outro"]["bars"] * 4)
+        t.append(part["outro"]["start"] + k * part["outro"]["bar"] / 4)
+        p.append(k % 4)
+    return np.concatenate(t), np.concatenate(p)
 
 
 # ---------- Uniones suaves ----------

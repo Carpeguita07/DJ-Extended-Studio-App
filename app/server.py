@@ -10,7 +10,6 @@ import time
 import traceback
 import urllib.request
 import uuid
-import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from functools import partial
@@ -23,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import analysis, audioio, batch, extend, rekordbox, separation
+from . import analysis, audioio, batch, cues, exports, extend, rekordbox, separation, settings
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
@@ -39,6 +38,7 @@ DERIVED = ("mix.flac", "instrumental.flac", "other.flac", "extended.flac", "exte
 @asynccontextmanager
 async def lifespan(_):
     sweep()
+    separation.drop_old()
     for m in projects():        # las guardadas con versiones anteriores también se pasan a MP3
         if m["saved"] and m["separated"]:
             tidy.submit(partial(shrink, m["id"]))
@@ -72,7 +72,7 @@ class Worker:
 
 worker = Worker()                # análisis y separación
 montage = ThreadPoolExecutor(1)  # montaje de la extended: no usa la GPU, puede ir a la vez
-packing = ThreadPoolExecutor(2)  # archivos para descargar
+packing = ThreadPoolExecutor(2)  # archivos para la carpeta de Música
 tidy = Worker()                  # pasa a MP3 las pistas de lo guardado, sin estorbar
 tidying = {"pid": None, "stop": set()}
 jobs: dict[str, dict] = {}
@@ -138,7 +138,7 @@ def compact(f):
 def leftovers(f):
     """Lo que sobra en la carpeta de una canción guardada, porque se puede rehacer."""
     out = [f / n for n in DERIVED if (f / n).exists()]
-    for g in ("*.parte", "listo_*", "tmp_*", "decoded.wav"):
+    for g in ("*.parte", "listo_*", "tmp_*", "decoded.wav"):      # listo_ y tmp_: de versiones anteriores
         out += f.glob(g)
     if compact(f):
         out += [f / f"{k}.flac" for k in CORE if (f / f"{k}.flac").exists()]
@@ -253,15 +253,20 @@ def sweep():
 
 def suggestion(pid, grid):
     x, st, sr = material(pid)
-    return extend.suggest(st, x, sr, grid)
+    return settings.propose(st, x, sr, grid)
 
 
 def public(meta):
-    return {**meta, "job": jobs.get(meta["id"]), "algo": extend.ALGO}
+    hot = meta.get("hot")
+    return {**meta, "job": jobs.get(meta["id"]), "algo": extend.ALGO, "waiting": batch.owns(meta["id"]), "listed": batch.has(meta["id"]),
+            "pads": PADS, "hot": {**hot, "list": cues.placed(hot["list"], meta["grid"])} if hot and meta["grid"] else None}
+
+
+PADS = [{"key": k, "name": n, "color": c} for k, n, c in cues.PADS]
 
 
 def start(pid, kind, fn, submit=None):
-    if (jobs.get(pid) or {}).get("state") in ("queued", "running"):
+    if (jobs.get(pid) or {}).get("state") in ("queued", "running") or batch.owns(pid):
         raise HTTPException(409, "Esta canción ya se está procesando")
     job = jobs[pid] = {"kind": kind, "state": "queued", "progress": 0, "message": "En cola", "started": None}
 
@@ -284,7 +289,7 @@ def start(pid, kind, fn, submit=None):
 @app.get("/api/busy")
 def busy():
     """Trabajos sin terminar: la ventana del programa lo consulta antes de cerrarse."""
-    n = sum(j["state"] in ("queued", "running") for j in list(jobs.values())) + batch.pending() + rekordbox.pending()
+    n = sum(j["state"] in ("queued", "running") for j in [*jobs.values(), *saving.values()]) + batch.pending() + rekordbox.pending()
     lost = []
     for p in DATA.glob("*/meta.json"):      # trabajo hecho que se perdería al cerrar
         try:
@@ -341,6 +346,21 @@ def space():
     return out
 
 
+@app.get("/api/settings")
+def get_settings():
+    return settings.get()
+
+
+@app.put("/api/settings")
+def put_settings(body: dict = Body()):
+    return _try(settings.put, body)
+
+
+@app.delete("/api/settings")
+def reset_settings():
+    return settings.reset()
+
+
 @app.post("/api/library/folder")
 def library_folder():
     os.startfile(DATA)
@@ -395,7 +415,7 @@ def projects():
         try:
             m = json.loads(p.read_text("utf-8"))
             out.append({**{k: m.get(k) for k in ("id", "name", "created", "separated", "duration", "lossy")}, "saved": m.get("saved", True),
-                        "bpm": (m.get("grid") or {}).get("bpm"), "extended": bool(m.get("extended"))})
+                        "bpm": (m.get("grid") or {}).get("bpm"), "extended": bool(m.get("extended")), "hot": bool(m.get("hot"))})
         except Exception:
             continue
     return sorted(out, key=lambda m: -m["created"])
@@ -420,9 +440,9 @@ def ingest(file: UploadFile):
     except Exception as e:
         shutil.rmtree(f, ignore_errors=True)
         raise HTTPException(400, str(e) if isinstance(e, ValueError) else "No se puede leer este archivo de audio.")
-    meta = {"id": pid, "name": Path(name).stem, "file": src.name, "created": time.time(), "sr": sr,
+    meta = {"id": pid, "name": Path(name).stem, "filename": name, "bytes": src.stat().st_size, "file": src.name, "created": time.time(), "sr": sr,
             "duration": len(x) / sr, "lossy": ext in (".mp3", ".m4a", ".aac", ".ogg", ".opus", ".wma"),
-            "saved": False, "exported": False, "grid": None, "auto_grid": None, "separated": False, "suggest": None, "params": None, "extended": None}
+            "saved": False, "exported": False, "grid": None, "auto_grid": None, "separated": False, "suggest": None, "params": None, "extended": None, "hot": None, "files": {}}
     save(meta)
     return meta, x, sr
 
@@ -504,6 +524,13 @@ def set_grid(pid: str, body: dict = Body()):
     kw = {"grid": g}
     if old["separated"] and body.get("resuggest"):
         kw.update(suggest=suggestion(pid, g), suggest_algo=extend.ALGO, params=None)
+    if old.get("hot") and body.get("resuggest"):
+        if old["separated"] and not old["hot"]["own"]:
+            x, st, sr = material(pid)
+            kw["hot"] = {"list": cues.find(st, x, sr, g), "own": False}
+        else:
+            kw["hot"] = {**old["hot"], "list": cues.regrid(old["hot"]["list"], old["grid"], g)}
+    batch.touched(pid, g["bpm"])
     return public(update(pid, **kw))
 
 
@@ -529,20 +556,24 @@ def separate(pid: str, body: dict = Body()):
 
 def split(pid, quality, report):
     x, sr = source(pid)
-    st = separation.separate(x, sr, quality, lambda p, m: report(p * 0.96, m))
+    st = separation.separate(x, sr, quality, lambda p, m: report(p * 0.95, m))
     report(0.97, "Guardando pistas")
     with lock:
         if _cache.get("pid") == pid:
             _cache.clear()
         for k in CORE:
             audioio.write_internal(folder(pid) / f"{k}.flac", st[k], sr, 20)
-        for old in [folder(pid) / n for n in DERIVED[1:]] + list(folder(pid).glob("listo_*")):  # de la separación anterior
+        for old in [folder(pid) / n for n in DERIVED[1:]]:  # de la separación anterior
             old.unlink(missing_ok=True)
         for n in SMALL.values():
             (folder(pid) / n).unlink(missing_ok=True)
-    report(0.99, "Buscando las mejores partes")
-    g = load(pid)["grid"]
-    update(pid, separated=quality, suggest=extend.suggest(st, x, sr, g), suggest_algo=extend.ALGO, params=None, extended=None, exported=False)
+    report(0.98, "Buscando las mejores partes y los hot cues")
+    meta = load(pid)
+    g, hot = meta["grid"], meta.get("hot")
+    if not (hot and hot["own"]):
+        hot = {"list": cues.find(st, x, sr, g), "own": False}
+    update(pid, separated=quality, split_at=int(time.time() * 1000), suggest=settings.propose(st, x, sr, g), suggest_algo=extend.ALGO,
+           params=None, extended=None, exported=False, hot=hot)
     tidy.submit(partial(shrink, pid))
 
 
@@ -571,7 +602,60 @@ def assemble(pid, p, report=lambda f, m: None):
         report(0.75, "Guardando la extended")
         _store(pid, y, sr)
         info.update(version=int(time.time() * 1000), algo=extend.ALGO, made={"grid": meta["grid"], "params": p})
+        info["hot"] = _extended_hot(meta, info)
         return update(pid, params=p, extended=info, exported=False)
+
+
+def _extended_hot(meta, info):
+    hot = meta.get("hot")
+    return {"list": cues.for_extended(cues.placed(hot["list"], meta["grid"]), info, meta["sr"]) if hot else [], "own": False}
+
+
+# ---------- Hot cues de cada canción ----------
+
+def mark_cues(pid, report=lambda p, m: None):
+    """Busca los hot cues. Sin pistas separadas hace una separación rápida que no se guarda."""
+    meta = load(pid)
+    if meta["separated"]:
+        report(0.3, "Buscando los hot cues")
+        x, st, sr = material(pid)
+    else:
+        x, sr = source(pid)
+        st = separation.separate(x, sr, "fast", lambda p, m: report(p * 0.95, "Localizando voz y ritmo"))
+    report(0.96, "Eligiendo los hot cues")
+    hot = {"list": cues.find(st, x, sr, load(pid)["grid"]), "own": False}
+    with lock:
+        meta = update(pid, hot=hot)
+        if meta["extended"]:
+            update(pid, extended={**meta["extended"], "hot": _extended_hot(meta, meta["extended"])})
+
+
+@app.post("/api/projects/{pid}/cues")
+def find_cues(pid: str):
+    meta = load(pid)
+    if not meta["grid"]:
+        raise HTTPException(409, "Primero tiene que terminar el análisis")
+    start(pid, "cues", lambda report: mark_cues(pid, report), montage.submit if meta["separated"] else None)
+    return public(meta)
+
+
+@app.put("/api/projects/{pid}/cues")
+def set_cues(pid: str, body: dict = Body()):
+    """Hot cues retocados a mano, en la canción o en su extended."""
+    with lock:
+        meta = load(pid)
+        ext = meta["extended"]
+        if not meta["grid"] or body.get("extended") and not ext:
+            raise HTTPException(409, "Todavía no se puede")
+        if body.get("extended"):
+            times = extend.beat_times(ext, (ext.get("made") or meta)["grid"], meta["sr"])
+            new = _try(cues.edited, body.get("list"), times[0][times[1] == 0])
+            return public(update(pid, extended={**ext, "hot": {"list": new, "own": True}}))
+        new = _try(cues.edited, body.get("list"), analysis.bar_edges(meta["grid"])[:-1])
+        meta = update(pid, hot={"list": new, "own": True})
+        if ext and not (ext.get("hot") or {}).get("own"):
+            meta = update(pid, extended={**ext, "hot": _extended_hot(meta, ext)})
+        return public(meta)
 
 
 # ---------- Audio y descargas ----------
@@ -586,90 +670,56 @@ def audio(pid: str, name: str):
     return FileResponse(f, media_type="audio/flac")
 
 
-_made: dict[Path, dict] = {}       # archivos listos para descargar o en marcha
+saving: dict[tuple, dict] = {}      # descargas en marcha
 
 
-def _pack(pid, what, fmt):
-    """Prepara (una sola vez) el archivo que se va a descargar. -> su ficha, con el trabajo en `future`."""
+@app.post("/api/projects/{pid}/save/{what}")
+def save_file(pid: str, what: str, fmt: str = "mp3"):
+    """Guarda en la carpeta de Música. Se llama hasta que diga que está: va contando por dónde va."""
     if fmt not in audioio.FORMATS or what not in ("extended", "all", *STEMS):
         raise HTTPException(404)
-    f, meta = folder(pid), load(pid)
+    meta = load(pid)
     if what == "extended" and not meta["extended"]:
-        raise HTTPException(404, "Todavía no has creado la versión extended")
+        raise HTTPException(409, "Todavía no has creado la versión extended")
     if what != "extended" and not meta["separated"]:
-        raise HTTPException(404, "Todavía no has separado las pistas")
-    base, bpm = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", meta["name"]), f"{meta['grid']['bpm']:g}"
-    ext = "zip" if what == "all" else audioio.FORMATS[fmt][0]
-    label = f"(Extended) {bpm} BPM" if what == "extended" else "(Pistas)" if what == "all" else f"({STEMS[what]})"
-    mark = f"{meta['extended']['version']}_{bpm}" if what == "extended" else str(meta["separated"])
-    path = f / f"listo_{what}_{fmt}_{mark}.{ext}"
+        raise HTTPException(409, "Todavía no has separado las pistas")
+    key = (pid, what, fmt)
     with lock:
-        item = _made.get(path)
-        failed = item and item["future"].done() and item["future"].exception()
-        if not item or failed or (item["future"].done() and not path.exists()):
-            item = _made[path] = {"progress": 0.0, "path": path, "name": f"{base} {label}.{ext}"}
-            item["future"] = packing.submit(_build, item, pid, what, fmt, meta, base)
-        return item
+        job = saving.get(key)
+        if not job:
+            job = saving[key] = {"state": "running", "progress": 0.0}
+            packing.submit(_save_file, job, *key)
+        elif job["state"] != "running":
+            del saving[key]
+    if job["state"] == "error":
+        raise HTTPException(500, job["message"])
+    return job
 
 
-def _build(item, pid, what, fmt, meta, base):
-    path = item["path"]
-    tmp = path.with_name(f"tmp_{uuid.uuid4().hex}")
-    tmp.mkdir()
-    done = dict.fromkeys(STEMS if what == "all" else [what], 0.0)
-
-    def one(name):
-        def report(p):
-            done[name] = p
-            item["progress"] = round(sum(done.values()) / len(done), 3)
-
-        if name == "extended":
-            x, sr = audioio.read(ensure(pid, "extended.wav"))
-            title, bpm = f"{meta['name']} (Extended)", meta["grid"]["bpm"]
-        else:
-            x, sr = audioio.read_internal(ensure(pid, f"{name}.flac"))
-            title, bpm = f"{meta['name']} ({STEMS[name]})", None
-        out = tmp / f"{base} ({STEMS.get(name, 'Extended')}).{audioio.FORMATS[fmt][0]}"
-        gain = audioio.export(out, x, sr, fmt, title, bpm, report)
-        report(1)
-        return out, gain
-
+def _save_file(job, pid, what, fmt):
+    report = lambda p: job.update(progress=round(float(p), 3))
     try:
-        if what == "all":
-            with ThreadPoolExecutor(3) as pool:
-                files = [p for p, _ in pool.map(one, STEMS)]
-            out, item["gain"] = tmp / "pistas.zip", 0
-            with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as z:
-                for p in files:
-                    z.write(p, p.name)
-                    p.unlink()
-        else:
-            out, item["gain"] = one(what)
-        for old in path.parent.glob(f"listo_{what}_{fmt}_*"):       # de un montaje anterior
-            try:
-                old.unlink()
-            except OSError:
-                pass
-        out.replace(path)
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        done = exports.write_stems(pid, fmt, report) if what == "all" else [exports.write(pid, what, fmt, report)]
+        path = done[0][0].parent if what == "all" else done[0][0]
+        hows = {h for _, h in done}
+        job.update(path=str(path), how="igual" if hows == {"igual"} else "cambiada" if "cambiada" in hows else "nueva", state="done", progress=1)
+    except Exception as e:
+        traceback.print_exc()
+        text = "No se ha podido guardar en la carpeta de Música. Comprueba el espacio del disco." if isinstance(e, OSError) else f"No se ha podido guardar: {type(e).__name__}"
+        job.update(message=text, state="error")
 
 
-@app.get("/api/projects/{pid}/prepare/{what}")
-def prepare(pid: str, what: str, fmt: str = "wav24"):
-    """Va creando el archivo y dice por dónde va, para que la descarga empiece al momento."""
-    item = _pack(pid, what, fmt)
-    if item["future"].done():
-        item["future"].result()
-    return {"ready": item["future"].done(), "progress": item["progress"]}
-
-
-@app.get("/api/projects/{pid}/export/{what}")
-def export(pid: str, what: str, fmt: str = "wav24"):
-    item = _pack(pid, what, fmt)
-    item["future"].result()
-    update(pid, exported=True)
-    return FileResponse(item["path"], filename=item["name"], headers={"X-Gain-Db": str(item["gain"])})
+@app.post("/api/downloads/folder")
+def downloads_folder(body: dict = Body(default={})):
+    """Abre la carpeta de lo descargado: la general, la de las extended o la de las pistas."""
+    target = {"extended": exports.EXTENDED, "stems": exports.STEMS}.get(body.get("what"), exports.OUT)
+    if body.get("what") == "stems" and body.get("id"):
+        own = exports.STEMS / exports.safe(load(body["id"])["name"])
+        target = own if own.is_dir() else target
+    for d in (exports.EXTENDED, exports.STEMS, target):
+        d.mkdir(parents=True, exist_ok=True)
+    os.startfile(target)
+    return {"ok": True}
 
 
 # ---------- Varias canciones a la vez ----------
@@ -680,8 +730,7 @@ def batch_add(file: UploadFile, options: str = Form()):
         o = batch.clean(json.loads(options))
     except (ValueError, TypeError, KeyError):
         raise HTTPException(400, "Opciones no válidas")
-    meta, x, sr = ingest(file)
-    return batch.add(meta, o)
+    return batch.add(ingest(file)[0], o)
 
 
 @app.get("/api/batch")
@@ -689,21 +738,22 @@ def batch_list():
     return batch.state()
 
 
+@app.post("/api/batch/start")
+def batch_start(body: dict = Body()):
+    try:
+        return batch.start([str(i) for i in body["ids"]], batch.clean(body["options"]))
+    except (ValueError, TypeError, KeyError):
+        raise HTTPException(400, "Opciones no válidas")
+
+
+@app.post("/api/batch/remove")
+def batch_remove(body: dict = Body()):
+    return batch.remove([str(i) for i in body.get("ids", [])])
+
+
 @app.post("/api/batch/cancel")
 def batch_cancel():
     return batch.cancel()
-
-
-@app.post("/api/batch/clear")
-def batch_clear():
-    return batch.clear()
-
-
-@app.post("/api/batch/folder")
-def batch_folder():
-    batch.OUT.mkdir(parents=True, exist_ok=True)
-    os.startfile(batch.OUT)
-    return {"ok": True}
 
 
 # ---------- Hot cues para rekordbox ----------
@@ -759,6 +809,16 @@ def cues_save(body: dict = Body()):
     return _try(rekordbox.save, body.get("ids"), bool(body.get("keep")))
 
 
+@app.get("/api/cues/songs")
+def cues_songs():
+    return rekordbox.songs()
+
+
+@app.post("/api/cues/export")
+def cues_export(body: dict = Body()):
+    return _try(rekordbox.export, body.get("ids"), bool(body.get("extended")), bool(body.get("keep")), body.get("fmt"))
+
+
 @app.post("/api/cues/restore")
 def cues_restore(body: dict = Body()):
     return _try(rekordbox.restore, body.get("name"))
@@ -766,7 +826,7 @@ def cues_restore(body: dict = Body()):
 
 @app.post("/api/cues/folder")
 def cues_folder(body: dict = Body()):
-    target = rekordbox.COPIES if body.get("copies") else batch.OUT
+    target = rekordbox.COPIES if body.get("copies") else exports.OUT
     target.mkdir(parents=True, exist_ok=True)
     os.startfile(target)
     return {"ok": True}

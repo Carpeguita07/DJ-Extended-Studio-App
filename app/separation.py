@@ -1,7 +1,7 @@
 """Separación en pistas.
 
-Voz:   Mel-Band RoFormer (Kimberley Jensen). En calidad máxima se promedia con BS-RoFormer.
-Resto: Demucs v4 fine-tuned sobre el instrumental ya limpio de voz.
+Alta:   BS-RoFormer SW saca voz, batería, bajo y melodía de una pasada.
+Máxima: además se promedia la voz con Mel-Band RoFormer (Kimberley Jensen), con más solape.
 Rápida: un solo pase de Demucs v4 para todo.
 
 La instrumental y «melodía» se obtienen por resta en la frecuencia de muestreo original,
@@ -10,10 +10,12 @@ así que voz + batería + bajo + melodía suman exactamente la canción.
 import gc
 import logging
 import os
+import threading
 from pathlib import Path
 
 import numpy as np
 import soxr
+from scipy.ndimage import maximum_filter1d, uniform_filter1d
 
 logging.getLogger("onnxruntime").setLevel(logging.ERROR)
 ROOT = Path(__file__).resolve().parent.parent
@@ -22,10 +24,13 @@ MODELS.mkdir(exist_ok=True)
 os.environ["PATH"] = str(ROOT / "bin") + os.pathsep + os.environ["PATH"]
 
 KIM = "vocals_mel_band_roformer.ckpt"
-BS = "model_bs_roformer_ep_317_sdr_12.9755.ckpt"
-DEMUCS = "htdemucs_ft.yaml"
+SW = "BS-Roformer-SW.ckpt"
 FAST = "htdemucs.yaml"
 SR = 44100
+SIZE = {SW: 699, KIM: 913}      # MB, para contar por dónde va la descarga
+# De versiones anteriores: ya no se usan y ocupan casi 1 GB
+OLD = ("model_bs_roformer_ep_317_sdr_12.9755.ckpt", "model_bs_roformer_ep_317_sdr_12.9755.yaml", "htdemucs_ft.yaml",
+       "f7e0c4bc-ba3fe64a.th", "d12395a8-e57c48e6.th", "92cfc3b6-ef3bcb9c.th", "04573f0d-f3cf25b2.th")
 
 
 class _Progress:
@@ -46,7 +51,65 @@ class _Progress:
         _Progress.done += 1
 
 
-def _run(model, mix, cb, passes, **params):
+def drop_old():
+    for n in OLD:
+        try:
+            (MODELS / n).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def _fetch(model, tell):
+    """La primera vez descarga el modelo, contando por dónde va. La biblioteca comprueba que llega entero."""
+    if (MODELS / model).exists():
+        return
+    done = threading.Event()
+
+    def watch():
+        while not done.wait(0.7):
+            got = max((p.stat().st_size for p in MODELS.glob(f"{model}.*.partial")), default=0) / 1e6
+            tell(f"Descargando el modelo, solo la primera vez: {min(99, round(100 * got / SIZE[model]))} % de {SIZE[model]} MB")
+
+    from audio_separator.separator import Separator
+    Separator.preload_onnxruntime_dependencies = lambda self: None
+    threading.Thread(target=watch, daemon=True).start()
+    try:
+        Separator(log_level=logging.WARNING, model_file_dir=str(MODELS), output_dir=str(MODELS)).download_model_files(model)
+    except (OSError, RuntimeError):         # requests avisa con OSError
+        raise ValueError("No se ha podido descargar el modelo de separación. Comprueba la conexión a internet y vuelve a intentarlo.")
+    finally:
+        done.set()
+
+
+def _windows(inst, mix, overlap, wanted, cb):
+    """Pasa la canción por el modelo en ventanas que se funden entre sí. Solo guarda en memoria las pistas que hacen falta."""
+    import torch
+    cfg = inst.model_data_cfgdict
+    size = int(cfg.model.stft_hop_length) * (int(cfg.inference.dim_t) - 1)
+    target = cfg.training.target_instrument
+    names = [target] if target else list(cfg.training.instruments)
+    index = [[k.lower() for k in names].index(w) for w in wanted]
+    n, step = mix.shape[1], int(size / overlap)
+    if n < size:
+        mix = np.pad(mix, ((0, 0), (0, size - n)))
+    total = mix.shape[1]
+    starts = sorted({*range(0, total - size, step), total - size})
+    window = np.hanning(size + 2)[1:-1].astype(np.float32) + 1e-5
+    out, weight = np.zeros((len(wanted), 2, total), np.float32), np.zeros(total, np.float32)
+    device = next(inst.model_run.parameters()).device
+    for i, a in enumerate(starts):
+        y = inst.model_run(torch.from_numpy(mix[None, :, a:a + size].astype(np.float32)).to(device))[0]
+        y = y.float().cpu().numpy()
+        y = (y[None] if y.ndim == 2 else y)[index]
+        m = min(size, y.shape[-1])
+        out[..., a:a + m] += y[..., :m] * window[:m]
+        weight[a:a + m] += window[:m]
+        cb((i + 1) / len(starts))
+    out /= weight
+    return {k: out[i, :, :n] for i, k in enumerate(wanted)}
+
+
+def _run(model, mix, cb, passes=1, overlap=1.25, wanted=("vocals",), **params):
     """mix [2, n] a 44,1 kHz -> dict de pistas [2, n] a la misma escala."""
     import torch
     from audio_separator.separator import Separator
@@ -66,14 +129,13 @@ def _run(model, mix, cb, passes, **params):
     peak = max(float(np.abs(mix).max()), 1e-6)
     try:
         with torch.inference_mode():
-            if model in (DEMUCS, FAST):
+            if model == FAST:
                 inst._ensure_model_loaded()
                 raw = inst.demix_demucs(mix / peak)
                 # audio-separator intercambia las dos primeras: bajo, batería, otros, voz
                 out = {"bass": raw[0], "drums": raw[1], "vocals": raw[3]}
             else:
-                res = inst.demix(mix / peak)
-                out = {"vocals": next(v for k, v in res.items() if k.lower() == "vocals")}
+                out = _windows(inst, mix / peak, overlap, wanted, cb)
         out = {k: np.asarray(v, np.float32) * peak for k, v in out.items()}
     finally:
         del inst, sep
@@ -86,6 +148,19 @@ def _run(model, mix, cb, passes, **params):
 
 def _fit(x, n):
     return x[:n] if len(x) >= n else np.pad(x, ((0, n - len(x)), (0, 0)))
+
+
+def _quiet(x, sr, floor=48, reach=0.4):
+    """Silencio de verdad donde la pista no suena: los restos que se cuelan ahí vuelven a la melodía.
+
+    Solo actúa a más de `floor` dB por debajo de la pista; abre antes de cada sonido y espera a que se apague.
+    """
+    h = int(0.01 * sr)
+    power = np.add.reduceat((x ** 2).mean(1), np.arange(0, len(x), h)) / h
+    level = 10 * np.log10(uniform_filter1d(power, 5) + 1e-12)
+    on = maximum_filter1d((level > np.percentile(level, 95) - floor).astype(float), int(reach / 0.01) | 1)
+    gain = uniform_filter1d(on, 9)
+    return x * np.interp(np.arange(len(x)), np.arange(len(gain)) * h + h / 2, gain).astype(np.float32)[:, None]
 
 
 def separate(x, sr, quality, report):
@@ -101,31 +176,16 @@ def separate(x, sr, quality, report):
         s = {k: up(v.T).astype(np.float32) for k, v in s.items()}
         return {**s, "instrumental": x - s["vocals"], "other": x - s["vocals"] - s["drums"] - s["bass"]}
 
-    v_end = 0.7 if best else 0.45
-    kim_end = 0.25 if best else v_end
+    end = 0.55 if best else 1
     mix44 = down(x).T.copy()
-    report(0, "Separando la voz")
-    voc = _run(KIM, mix44, lambda p: report(p * kim_end, "Separando la voz"), 1,
-               mdxc_params={"segment_size": 256, "override_model_segment_size": False,
-                            "batch_size": 1, "overlap": 4 if best else 2, "pitch_shift": 0})["vocals"]
+    for m in (SW, KIM) if best else (SW,):
+        _fetch(m, lambda text: report(0, text))
+    report(0, "Separando voz, batería, bajo y melodía")
+    s = _run(SW, mix44, lambda p: report(p * end, "Separando voz, batería, bajo y melodía"),
+             overlap=2 if best else 1.25, wanted=("vocals", "drums", "bass"))
     if best:
-        v2 = _run(BS, mix44, lambda p: report(kim_end + p * (v_end - kim_end), "Refinando la voz"), 1,
-                  mdxc_params={"segment_size": 256, "override_model_segment_size": False,
-                               "batch_size": 1, "overlap": 2, "pitch_shift": 0})["vocals"]
-        voc = (voc + v2) / 2
-    vocals = up(voc.T).astype(np.float32)
-    instrumental = x - vocals
-
-    shifts = 2 if best else 1
-    rest = _run(DEMUCS, down(instrumental).T.copy(),
-                lambda p: report(v_end + p * (1 - v_end), "Separando batería, bajo y melodía"), 4 * shifts,
-                demucs_params={"segment_size": "Default", "shifts": shifts, "overlap": 0.25,
-                               "segments_enabled": True})
-    drums, bass = up(rest["drums"].T), up(rest["bass"].T)
-    return {
-        "vocals": vocals,
-        "instrumental": instrumental,
-        "drums": drums.astype(np.float32),
-        "bass": bass.astype(np.float32),
-        "other": (instrumental - drums - bass).astype(np.float32),
-    }
+        kim = _run(KIM, mix44, lambda p: report(end + p * (1 - end), "Refinando la voz"), overlap=2)
+        s["vocals"] = (s["vocals"] + kim["vocals"]) / 2
+    s = {k: up(_quiet(v.T, SR)).astype(np.float32) for k, v in s.items()}
+    instrumental = x - s["vocals"]
+    return {**s, "instrumental": instrumental, "other": (instrumental - s["drums"] - s["bass"]).astype(np.float32)}

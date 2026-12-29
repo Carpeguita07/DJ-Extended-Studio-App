@@ -14,6 +14,7 @@ FFMPEG = ROOT / "bin" / "ffmpeg.exe"
 # por encima de 0 dBFS, habituales al decodificar MP3, no se recorten.
 HEADROOM = 0.5
 MP3_RATES = (32000, 44100, 48000)
+LEAD = 1105       # muestras que LAME y el descodificador añaden al principio
 
 
 def to_native(src: Path, folder: Path) -> Path:
@@ -72,10 +73,12 @@ FORMATS = {
 }
 
 
-def _mp3(path: Path, x, sr, title, bpm, report, calm=False):
+def _mp3(path: Path, x, sr, title, bpm, report, calm=False, plain=False):
     """MP3 a 320 kbps constantes con LAME.
 
     Nivel 3: a 320 kbps da menos error medido que los niveles 0 a 2 y tarda la tercera parte.
+    plain: sin la cabecera que cada programa de DJ cuenta a su manera (hasta 26 ms de diferencia).
+    Así todos empiezan en el mismo punto, LEAD muestras antes de la música, y los hot cues caen exactos.
     """
     rate = sr if sr in MP3_RATES else 44100 if sr % 11025 == 0 else 48000
     cmd = [str(FFMPEG), "-v", "error", "-y", "-f", "f32le", "-ar", str(sr), "-ac", "2", "-i", "pipe:0",
@@ -83,6 +86,8 @@ def _mp3(path: Path, x, sr, title, bpm, report, calm=False):
     for k, v in (("title", title), ("TBPM", bpm)):
         if v:
             cmd += ["-metadata", f"{k}={v}"]
+    if plain:
+        cmd += ["-write_xing", "0"]
     r = subprocess.Popen(cmd + ["-f", "mp3", str(path)], stdin=subprocess.PIPE, stderr=subprocess.PIPE,
                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | (0x4000 if calm and os.name == "nt" else 0))    # 0x4000: sin prisa
     try:
@@ -108,7 +113,7 @@ def write_small(path: Path, x, sr, title, report=lambda p: None):
     _mp3(path, x * HEADROOM, sr, title, None, report, True)
 
 
-def export(path: Path, x, sr, fmt: str, title: str | None = None, bpm=None, report=lambda p: None):
+def export(path: Path, x, sr, fmt: str, title: str | None = None, bpm=None, report=lambda p: None, plain=False):
     """Escribe el archivo final. Devuelve la ganancia (dB) aplicada para no recortar."""
     _, container, subtype = FORMATS[fmt]
     gain = 1.0
@@ -119,7 +124,7 @@ def export(path: Path, x, sr, fmt: str, title: str | None = None, bpm=None, repo
             x = x * gain
         x = np.minimum(x, 1 - 2 ** -23)
     if fmt == "mp3":
-        _mp3(path, x, sr, title, bpm, report)
+        _mp3(path, x, sr, title, bpm, report, plain=plain)
         return round(20 * np.log10(gain), 6)
     with sf.SoundFile(str(path), "w", sr, x.shape[1], subtype, format=container) as f:
         if title:
