@@ -110,10 +110,16 @@ fieldset .check, .check { display: flex; align-items: center; gap: 9px; color: v
 .hint .i { color: var(--inst); } .hint .v { color: var(--voice); }
 
 #stemlist { list-style: none; margin: 14px 0; }
-#stemlist li { display: grid; grid-template-columns: 12px minmax(80px, 1fr) auto minmax(60px, 110px) auto; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+#stemlist li { display: grid; grid-template-columns: 12px minmax(90px, 1fr) auto auto; gap: 8px 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
 .dot { width: 12px; height: 12px; border-radius: 3px; }
-#stemlist .group button { min-width: 38px; padding: 6px 8px; }
-
+#stemlist .who { font-weight: 600; } #stemlist .who small { display: block; font-weight: 400; color: var(--soft); }
+#stemlist .hear { display: flex; gap: 6px; }
+#stemlist .hear button { padding: 6px 12px; } #stemlist [data-act=mute] { min-width: 84px; }
+#stemready > .hint { margin-top: 10px; }
+#stemlist .vol { grid-column: 2 / -1; grid-row: 2; display: grid; grid-template-columns: auto minmax(80px, 1fr) 5ch; gap: 12px; align-items: center; color: var(--soft); }
+#stemlist .vol output { text-align: right; font-variant-numeric: tabular-nums; }
+#stemlist .off .who, #stemlist .off .dot, #stemlist .off .vol { opacity: .45; }
+[aria-busy=true] { cursor: progress; font-variant-numeric: tabular-nums; }
 input[type=range] { accent-color: var(--voice); width: 100%; min-width: 0; }
 footer { position: sticky; bottom: 0; display: flex; align-items: center; gap: 14px; padding: 12px 24px; background: var(--panel); border-top: 1px solid var(--line); }
 #play { width: 48px; height: 44px; font-size: 17px; padding: 0; flex: none; }
@@ -126,5 +132,5 @@ footer { position: sticky; bottom: 0; display: flex; align-items: center; gap: 1
   header { flex-wrap: wrap; } header h1 { width: 100%; } header select { margin-left: 0; flex: 1; }
   #blist li { grid-template-columns: minmax(0, 1fr) auto; }
   main { padding: 16px; } .cols { grid-template-columns: minmax(0, 1fr); } .end { margin-left: 0; }
-  #stemlist li { grid-template-columns: 12px 1fr auto auto; } #stemlist input { display: none; }
+  #stemlist li { grid-template-columns: 12px 1fr auto; } #stemlist .hear { grid-column: 2 / -1; grid-row: 2; } #stemlist .vol { grid-row: 3; }
 }

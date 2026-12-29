@@ -397,7 +397,10 @@ function ui() {
   document.querySelectorAll("[data-src]").forEach(b => { b.setAttribute("aria-pressed", b.dataset.src === player.src); b.disabled = b.dataset.src === "stems" ? !song.separated : b.dataset.src === "extended" ? !song.extended : false; });
   $("jumps").hidden = !song.extended || player.src !== "extended";
   $("play").textContent = player.playing ? "❚❚" : "▶"; $("play").setAttribute("aria-label", player.playing ? "Pausa" : "Reproducir");
-  document.querySelectorAll("#stemlist [data-act]").forEach(b => b.setAttribute("aria-pressed", player.state[b.dataset.k][b.dataset.act]));
+  const heard = player.src === "stems", solo = STEMS.filter(([k]) => player.state[k].solo).map(([k]) => k), inst = solo.join() === "drums,bass,other";
+  document.querySelectorAll("#stemlist [data-act]").forEach(b => { const k = b.dataset.k; const on = k === "instrumental" ? inst : player.state[k][b.dataset.act]; b.setAttribute("aria-pressed", on); if (b.dataset.act === "mute") b.textContent = on ? "Quitada" : "Quitar"; });
+  document.querySelectorAll("#stemlist li").forEach(li => { const k = li.dataset.row; li.classList.toggle("off", heard && (k === "instrumental" ? solo.length > 0 && !inst : !player.level(k))); });
+  $("allstems").disabled = !STEMS.some(([k]) => { const s = player.state[k]; return s.solo || s.mute || s.vol !== 1; });
 }
 function bpmField() { const g = song.grid; if (g && document.activeElement !== $("bpm")) { const v = String(+(g.sections[sectionAt(here())]?.bpm ?? g.bpm).toFixed(3)); if ($("bpm").value !== v) $("bpm").value = v; } }
 function strip() {
@@ -418,14 +421,39 @@ $("jout").onclick = guard(() => { const o = song.extended.original; return playe
 document.addEventListener("keydown", e => { if (e.code === "Space" && song && !/^(INPUT|SELECT|BUTTON|A)$/.test(e.target.tagName)) { e.preventDefault(); $("play").click(); } });
 
 for (const [k, label, color] of [["instrumental", "Instrumental", C.inst], ...STEMS]) {
-  const li = document.createElement("li"), full = k === "instrumental";
-  li.innerHTML = `<span class="dot" style="background:${color}"></span><span>${label}</span>` + (full ? "<span></span><span></span>" : `<span class="group"><button data-act="solo" data-k="${k}" aria-label="Escuchar solo ${label}" title="Solo">S</button><button data-act="mute" data-k="${k}" aria-label="Silenciar ${label}" title="Silenciar">M</button></span><input type="range" min="0" max="1.5" step="0.01" value="1" data-vol="${k}" aria-label="Volumen de ${label}">`) + `<a class="btn" data-dl="${k}">Descargar</a>`;
+  const li = document.createElement("li"), full = k === "instrumental"; li.dataset.row = k;
+  li.innerHTML = `<span class="dot" style="background:${color}"></span><span class="who">${label}${full ? "<small>Todo menos la voz</small>" : ""}</span>
+    <span class="hear"><button data-act="solo" data-k="${k}" aria-label="Oír sola: ${label}">Oír sola</button>${full ? "" : `<button data-act="mute" data-k="${k}" aria-label="Quitar ${label}">Quitar</button>`}</span>`
+    + (full ? "" : `<label class="vol">Volumen <input type="range" min="0" max="1" step="0.01" value="1" data-vol="${k}" aria-label="Volumen de ${label}"><output>100 %</output></label>`)
+    + `<a class="btn" data-dl="${k}" aria-label="Descargar ${label}">Descargar</a>`;
   $("stemlist").append(li);
 }
 const toStems = () => { if (player.src !== "stems") { const was = player.playing, at = player.src === "extended" ? 0 : player.now(); setSource("stems"); if (!was) player.pos = at; } };
-document.querySelectorAll("#stemlist [data-act]").forEach(b => b.onclick = () => { const s = player.state[b.dataset.k]; s[b.dataset.act] = !s[b.dataset.act]; toStems(); if (player.ctx) player.mix(); ui(); });
-document.querySelectorAll("[data-vol]").forEach(r => r.oninput = () => { player.state[r.dataset.vol].vol = +r.value; if (player.ctx) player.mix(); });
-const setFormat = v => { $("fmt").value = $("fmtx").value = localStorage.fmt = v; if (song) ui(); };
+const remix = () => { toStems(); if (player.ctx) player.mix(); ui(); };
+document.querySelectorAll("#stemlist [data-act]").forEach(b => b.onclick = guard(async () => {
+  const k = b.dataset.k, on = b.getAttribute("aria-pressed") !== "true", s = player.state;
+  if (b.dataset.act === "mute") { s[k].mute = on; if (on) s[k].solo = false; }
+  else for (const [n] of STEMS) { s[n].solo = on && (k === "instrumental" ? n !== "vocals" : n === k); if (s[n].solo) s[n].mute = false; }
+  remix(); if (on && b.dataset.act === "solo" && !player.playing) await player.play(); // oír sola: suena ya, sin tener que darle al play
+}));
+const showVol = r => { r.nextElementSibling.textContent = Math.round(r.value * 100) + " %"; };
+document.querySelectorAll("[data-vol]").forEach(r => r.oninput = () => { player.state[r.dataset.vol].vol = +r.value; showVol(r); remix(); });
+const resetStems = () => { for (const k in player.state) Object.assign(player.state[k], { mute: false, solo: false, vol: 1 }); document.querySelectorAll("[data-vol]").forEach(r => { r.value = 1; showVol(r); }); };
+$("allstems").onclick = () => { resetStems(); remix(); };
+
+// El archivo se prepara aparte: el botón dice por dónde va y la descarga empieza cuando está entero
+const pause = ms => new Promise(r => setTimeout(r, ms));
+const warm = () => { if (song?.extended && !dirty) api(`/${song.id}/prepare/extended?fmt=${$("fmt").value}`).catch(() => { }); };
+document.addEventListener("click", guard(async e => {
+  const a = e.target.closest("#dlext, #dlall, [data-dl]"); if (!a) return; e.preventDefault(); if (a.dataset.busy) return;
+  const url = a.getAttribute("href"), text = a.textContent; a.dataset.busy = "1"; a.setAttribute("aria-busy", "true");
+  try {
+    for (let r; !(r = await api(url.replace("/api/projects", "").replace("/export/", "/prepare/"))).ready;) { a.textContent = `Preparando… ${Math.round(r.progress * 100)} %`; await pause(250); }
+    const go = document.createElement("a"); go.href = url; go.download = ""; go.click();
+    a.textContent = "Descargando ✓"; await pause(1800);
+  } finally { a.textContent = text; delete a.dataset.busy; a.removeAttribute("aria-busy"); }
+}));
+const setFormat = v => { $("fmt").value = $("fmtx").value = localStorage.fmt = v; if (song) { ui(); warm(); } };
 $("fmt").onchange = $("fmtx").onchange = e => setFormat(e.target.value);
 if ([...$("fmt").options].some(o => o.value === localStorage.fmt)) setFormat(localStorage.fmt);
 
@@ -452,13 +480,13 @@ function poll() {
       if (j && ["queued", "running"].includes(j.state)) { song.job = j; ui(); return poll(); }
       if (j?.kind === "separation" && j.state === "done") { player.pause(); player.src = "mix"; for (const k in player.buffers) if (k !== "mix") delete player.buffers[k]; }
       song = m; params = initial(m); dirty = false; ui(); if (j?.state === "error") fail(new Error(j.message)); list();
-      if (j?.kind === "render" && j.state === "done") { player.pause(); player.src = "mix"; setSource("extended"); }
+      if (j?.kind === "render" && j.state === "done") { player.pause(); player.src = "mix"; setSource("extended"); warm(); }
       if (autoFor === id && j?.kind === "separation") { autoFor = null; autoRender = true; if (j.state === "done") await render(); }
     } catch (e) { if (song?.id === id) { fail(new Error("Se ha perdido la conexión con la aplicación. Comprueba que su ventana sigue abierta.")); poll(); } }
   }, song.job?.kind === "render" ? 200 : 700);
 }
 async function show(m) {
-  player.clear(); clearTimeout(saveTimer); savePending = saveSuggest = false; waves = {}; waveBusy = {}; vis = 0; autoFor = null; autoRender = false; song = m; params = initial(m); dirty = false; fail(null);
+  player.clear(); resetStems(); clearTimeout(saveTimer); savePending = saveSuggest = false; waves = {}; waveBusy = {}; vis = 0; autoFor = null; autoRender = false; song = m; params = initial(m); dirty = !!m.extended && m.extended.algo !== m.algo; fail(null);
   localStorage.last = m.id; view("song"); $("empty").hidden = true; $("work").hidden = false; ui(); list();
   if (m.job && ["queued", "running"].includes(m.job.state)) poll(); else if (m.job?.state === "error") fail(new Error(m.job.message));
   await loadWave();
