@@ -1,6 +1,6 @@
 # Extended Studio
 
-Aplicación de escritorio para DJ: analiza el BPM y los compases de una canción, separa sus pistas y crea una versión extended con intro instrumental y outro solo con la voz. Todo se procesa en tu ordenador.
+Aplicación de escritorio para DJ: analiza el BPM y los compases de una canción, separa sus pistas, crea una versión extended con intro instrumental y outro solo con la voz, y pone hot cues para rekordbox. Todo se procesa en tu ordenador.
 
 **[Manual en PDF](Manual%20de%20Extended%20Studio.pdf)**: instalación paso a paso, uso y solución de problemas.
 
@@ -42,6 +42,12 @@ Pulsa «Varias canciones», elige qué hacer (extended, pistas o las dos), la ca
 Es una función independiente: no hace falta crear la extended. Abre una canción, elige la calidad en «Separar pistas» y pulsa el botón. Después puedes escuchar y descargar cada pista (voz, instrumental, batería, bajo y melodía), o todas en un ZIP, en WAV, FLAC o MP3 a 320 kbps.
 
 Las dos funciones comparten el trabajo: si ya has hecho una, la otra no vuelve a separar la canción.
+
+## Hot cues para rekordbox
+
+Pulsa «Hot cues», abre la colección exportada de rekordbox (Archivo, Biblioteca, Exportar colección en formato xml), elige canciones y pulsa «Buscar hot cues». Pone hasta 8 puntos por canción, uno por pad: A Inicio, B Ritmo, C Voz, D Estribillo, E Base, F Corte, G Estribillo final y H Salida. Después crea `Música\Extended Studio\Hot cues para rekordbox.xml`, que se importa desde el apartado «rekordbox xml» con «Importar a la colección».
+
+Las canciones no se modifican. De cada exportación se guarda una copia en `Música\Extended Studio\Copias de rekordbox`, y «Volver a estos» prepara el archivo para recuperar los hot cues de esa fecha. Antes de la primera vez haz también una copia completa en rekordbox (Archivo, Biblioteca, Copia de seguridad de la biblioteca). Los pasos detallados y los problemas habituales están en el [manual](Manual%20de%20Extended%20Studio.pdf).
 
 ## Guardar y espacio
 
