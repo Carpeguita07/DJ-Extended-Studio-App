@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import analysis, audioio, batch, extend, separation
+from . import analysis, audioio, batch, extend, rekordbox, separation
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
@@ -223,7 +223,7 @@ def start(pid, kind, fn, submit=None):
 @app.get("/api/busy")
 def busy():
     """Trabajos sin terminar: la ventana del programa lo consulta antes de cerrarse."""
-    n = sum(j["state"] in ("queued", "running") for j in list(jobs.values())) + batch.pending()
+    n = sum(j["state"] in ("queued", "running") for j in list(jobs.values())) + batch.pending() + rekordbox.pending()
     lost = []
     for p in DATA.glob("*/meta.json"):      # trabajo hecho que se perdería al cerrar
         try:
@@ -591,6 +591,80 @@ def batch_folder():
     batch.OUT.mkdir(parents=True, exist_ok=True)
     os.startfile(batch.OUT)
     return {"ok": True}
+
+
+# ---------- Hot cues para rekordbox ----------
+
+def _try(fn, *a):
+    try:
+        return fn(*a)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except (TypeError, KeyError):
+        raise HTTPException(400, "Petición no válida")
+    except OSError:
+        raise HTTPException(500, "No se ha podido leer o guardar el archivo. Comprueba que hay espacio y que no está abierto en otro programa.")
+
+
+@app.get("/api/cues")
+def cues_library():
+    return rekordbox.library()
+
+
+@app.post("/api/cues/open")
+def cues_open(file: UploadFile):
+    return _try(rekordbox.open_export, file.file.read())
+
+
+@app.post("/api/cues/reopen")
+def cues_reopen(body: dict = Body()):
+    return _try(rekordbox.reopen, body.get("name"))
+
+
+@app.get("/api/cues/state")
+def cues_state(since: int = 0):
+    return rekordbox.state(since)
+
+
+@app.post("/api/cues/start")
+def cues_start(body: dict = Body()):
+    return _try(rekordbox.start, body.get("ids"))
+
+
+@app.post("/api/cues/cancel")
+def cues_cancel():
+    return rekordbox.cancel()
+
+
+@app.post("/api/cues/toggle")
+def cues_toggle(body: dict = Body()):
+    return _try(rekordbox.toggle, body.get("i"), body.get("key"), bool(body.get("on")))
+
+
+@app.post("/api/cues/save")
+def cues_save(body: dict = Body()):
+    return _try(rekordbox.save, body.get("ids"), bool(body.get("keep")))
+
+
+@app.post("/api/cues/restore")
+def cues_restore(body: dict = Body()):
+    return _try(rekordbox.restore, body.get("name"))
+
+
+@app.post("/api/cues/folder")
+def cues_folder(body: dict = Body()):
+    target = rekordbox.COPIES if body.get("copies") else batch.OUT
+    target.mkdir(parents=True, exist_ok=True)
+    os.startfile(target)
+    return {"ok": True}
+
+
+@app.get("/api/cues/audio/{i}")
+def cues_audio(i: int):
+    p = rekordbox.sound(i)
+    if not p:
+        raise HTTPException(404, "No encuentro la canción")
+    return FileResponse(p)
 
 
 app.mount("/", StaticFiles(directory=ROOT / "app" / "static", html=True))
