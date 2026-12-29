@@ -60,20 +60,31 @@ FORMATS = {
 }
 
 
-def _mp3(path: Path, x, sr, title, bpm):
-    """MP3 a 320 kbps constantes con LAME, en su modo de mayor calidad."""
+def _mp3(path: Path, x, sr, title, bpm, report):
+    """MP3 a 320 kbps constantes con LAME.
+
+    Nivel 3: a 320 kbps da menos error medido que los niveles 0 a 2 y tarda la tercera parte.
+    """
     rate = sr if sr in (32000, 44100, 48000) else 44100 if sr % 11025 == 0 else 48000
     cmd = [str(FFMPEG), "-v", "error", "-y", "-f", "f32le", "-ar", str(sr), "-ac", "2", "-i", "pipe:0",
-           "-c:a", "libmp3lame", "-b:a", "320k", "-compression_level", "0", "-ar", str(rate), "-id3v2_version", "3"]
+           "-c:a", "libmp3lame", "-b:a", "320k", "-compression_level", "3", "-ar", str(rate), "-id3v2_version", "3"]
     for k, v in (("title", title), ("TBPM", bpm)):
         if v:
             cmd += ["-metadata", f"{k}={v}"]
-    r = subprocess.run(cmd + [str(path)], input=np.ascontiguousarray(x, "<f4").tobytes(), capture_output=True)
+    r = subprocess.Popen(cmd + ["-f", "mp3", str(path)], stdin=subprocess.PIPE, stderr=subprocess.PIPE,
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    try:
+        for i in range(0, len(x), 5 * sr):          # por trozos, para saber por dónde va
+            r.stdin.write(np.ascontiguousarray(x[i:i + 5 * sr], "<f4").tobytes())
+            report(min(1, (i + 5 * sr) / len(x)))
+    except OSError:
+        pass                                        # se ha cerrado antes de tiempo: lo explica su mensaje
+    err = r.communicate()[1]
     if r.returncode:
-        raise RuntimeError("No se ha podido crear el MP3: " + r.stderr.decode(errors="replace")[-200:])
+        raise RuntimeError("No se ha podido crear el MP3: " + err.decode(errors="replace")[-200:])
 
 
-def export(path: Path, x, sr, fmt: str, title: str | None = None, bpm=None):
+def export(path: Path, x, sr, fmt: str, title: str | None = None, bpm=None, report=lambda p: None):
     """Escribe el archivo final. Devuelve la ganancia (dB) aplicada para no recortar."""
     _, container, subtype = FORMATS[fmt]
     gain = 1.0
@@ -84,7 +95,7 @@ def export(path: Path, x, sr, fmt: str, title: str | None = None, bpm=None):
             x = x * gain
         x = np.minimum(x, 1 - 2 ** -23)
     if fmt == "mp3":
-        _mp3(path, x, sr, title, bpm)
+        _mp3(path, x, sr, title, bpm, report)
         return round(20 * np.log10(gain), 6)
     with sf.SoundFile(str(path), "w", sr, x.shape[1], subtype, format=container) as f:
         if title:

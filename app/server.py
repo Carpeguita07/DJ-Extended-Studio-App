@@ -20,7 +20,6 @@ from urllib.parse import urlparse
 from fastapi import Body, FastAPI, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from starlette.background import BackgroundTask
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import analysis, audioio, batch, extend, separation
@@ -68,6 +67,7 @@ class Worker:
 
 worker = Worker()                # análisis y separación
 montage = ThreadPoolExecutor(1)  # montaje de la extended: no usa la GPU, puede ir a la vez
+packing = ThreadPoolExecutor(2)  # archivos para descargar
 jobs: dict[str, dict] = {}
 lock = threading.RLock()
 _cache: dict = {}
@@ -151,7 +151,10 @@ def ensure(pid, name):
             if meta["extended"]:            # con el grid y las opciones con que se hizo
                 made = meta["extended"].get("made") or {"grid": meta["grid"], "params": meta["params"] or meta["suggest"]}
                 x, st, sr = material(pid)
-                _store(pid, extend.render(x, st, sr, made["grid"], made["params"])[0], sr)
+                y, info = extend.render(x, st, sr, made["grid"], made["params"])
+                _store(pid, y, sr)
+                if meta["extended"].get("algo") != extend.ALGO:     # hecha con una versión anterior del programa
+                    update(pid, extended={**meta["extended"], **info})
         elif meta["separated"]:
             _, st, sr = material(pid)
             audioio.write_internal(p, st[p.stem], sr, 20)
@@ -180,7 +183,7 @@ def sweep():
             if not keep:
                 shutil.rmtree(d, ignore_errors=True)
                 continue
-            for x in [d / n for n in DERIVED] + list(d.glob("*.parte")) + list(d.glob("tmp_*")):
+            for x in [d / n for n in DERIVED] + list(d.glob("*.parte")) + list(d.glob("listo_*")) + list(d.glob("tmp_*")):
                 try:
                     shutil.rmtree(x) if x.is_dir() else x.unlink(missing_ok=True)
                 except OSError:
@@ -193,7 +196,7 @@ def suggestion(pid, grid):
 
 
 def public(meta):
-    return {**meta, "job": jobs.get(meta["id"])}
+    return {**meta, "job": jobs.get(meta["id"]), "algo": extend.ALGO}
 
 
 def start(pid, kind, fn, submit=None):
@@ -423,8 +426,8 @@ def split(pid, quality, report):
             _cache.clear()
         for k in CORE:
             audioio.write_internal(folder(pid) / f"{k}.flac", st[k], sr, 20)
-        for n in DERIVED[1:]:               # de la separación anterior
-            (folder(pid) / n).unlink(missing_ok=True)
+        for old in [folder(pid) / n for n in DERIVED[1:]] + list(folder(pid).glob("listo_*")):  # de la separación anterior
+            old.unlink(missing_ok=True)
     report(0.99, "Buscando las mejores partes")
     g = load(pid)["grid"]
     update(pid, separated=quality, suggest=extend.suggest(st, x, sr, g), params=None, extended=None, exported=False)
@@ -454,7 +457,7 @@ def assemble(pid, p, report=lambda f, m: None):
         y, info = extend.render(x, st, sr, meta["grid"], p, lambda f, m: report(0.35 + 0.35 * f, m))
         report(0.75, "Guardando la extended")
         _store(pid, y, sr)
-        info.update(version=int(time.time() * 1000), made={"grid": meta["grid"], "params": p})
+        info.update(version=int(time.time() * 1000), algo=extend.ALGO, made={"grid": meta["grid"], "params": p})
         return update(pid, params=p, extended=info, exported=False)
 
 
@@ -470,47 +473,90 @@ def audio(pid: str, name: str):
     return FileResponse(f, media_type="audio/flac")
 
 
-@app.get("/api/projects/{pid}/export/{what}")
-def export(pid: str, what: str, fmt: str = "wav24"):
+_made: dict[Path, dict] = {}       # archivos listos para descargar o en marcha
+
+
+def _pack(pid, what, fmt):
+    """Prepara (una sola vez) el archivo que se va a descargar. -> su ficha, con el trabajo en `future`."""
     if fmt not in audioio.FORMATS or what not in ("extended", "all", *STEMS):
         raise HTTPException(404)
     f, meta = folder(pid), load(pid)
-    ext = audioio.FORMATS[fmt][0]
-    base = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", meta["name"])
-    tmp = f / f"tmp_{uuid.uuid4().hex}"
-    tmp.mkdir()
-    clean = BackgroundTask(shutil.rmtree, tmp, ignore_errors=True)
+    if what == "extended" and not meta["extended"]:
+        raise HTTPException(404, "Todavía no has creado la versión extended")
+    if what != "extended" and not meta["separated"]:
+        raise HTTPException(404, "Todavía no has separado las pistas")
+    base, bpm = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", meta["name"]), f"{meta['grid']['bpm']:g}"
+    ext = "zip" if what == "all" else audioio.FORMATS[fmt][0]
+    label = f"(Extended) {bpm} BPM" if what == "extended" else "(Pistas)" if what == "all" else f"({STEMS[what]})"
+    mark = f"{meta['extended']['version']}_{bpm}" if what == "extended" else str(meta["separated"])
+    path = f / f"listo_{what}_{fmt}_{mark}.{ext}"
+    with lock:
+        item = _made.get(path)
+        failed = item and item["future"].done() and item["future"].exception()
+        if not item or failed or (item["future"].done() and not path.exists()):
+            item = _made[path] = {"progress": 0.0, "path": path, "name": f"{base} {label}.{ext}"}
+            item["future"] = packing.submit(_build, item, pid, what, fmt, meta, base)
+        return item
 
-    def stem(name):
-        x, sr = audioio.read_internal(ensure(pid, f"{name}.flac"))
-        out = tmp / f"{base} ({STEMS[name]}).{ext}"
-        gain = audioio.export(out, x, sr, fmt, f"{meta['name']} ({STEMS[name]})")
+
+def _build(item, pid, what, fmt, meta, base):
+    path = item["path"]
+    tmp = path.with_name(f"tmp_{uuid.uuid4().hex}")
+    tmp.mkdir()
+    done = dict.fromkeys(STEMS if what == "all" else [what], 0.0)
+
+    def one(name):
+        def report(p):
+            done[name] = p
+            item["progress"] = round(sum(done.values()) / len(done), 3)
+
+        if name == "extended":
+            x, sr = audioio.read(ensure(pid, "extended.wav"))
+            title, bpm = f"{meta['name']} (Extended)", meta["grid"]["bpm"]
+        else:
+            x, sr = audioio.read_internal(ensure(pid, f"{name}.flac"))
+            title, bpm = f"{meta['name']} ({STEMS[name]})", None
+        out = tmp / f"{base} ({STEMS.get(name, 'Extended')}).{audioio.FORMATS[fmt][0]}"
+        gain = audioio.export(out, x, sr, fmt, title, bpm, report)
+        report(1)
         return out, gain
 
-    gain = 0
     try:
-        if what == "extended":
-            if not meta["extended"]:
-                raise HTTPException(404, "Todavía no has creado la versión extended")
-            x, sr = audioio.read(ensure(pid, "extended.wav"))
-            out = tmp / f"{base} (Extended) {meta['grid']['bpm']:g} BPM.{ext}"
-            gain = audioio.export(out, x, sr, fmt, f"{meta['name']} (Extended)", meta["grid"]["bpm"])
-        elif not meta["separated"]:
-            raise HTTPException(404, "Todavía no has separado las pistas")
-        elif what == "all":
-            out = tmp / f"{base} (Pistas).zip"
+        if what == "all":
+            with ThreadPoolExecutor(3) as pool:
+                files = [p for p, _ in pool.map(one, STEMS)]
+            out, item["gain"] = tmp / "pistas.zip", 0
             with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as z:
-                for name in STEMS:
-                    p, _ = stem(name)
+                for p in files:
                     z.write(p, p.name)
                     p.unlink()
         else:
-            out, gain = stem(what)
-    except BaseException:
+            out, item["gain"] = one(what)
+        for old in path.parent.glob(f"listo_{what}_{fmt}_*"):       # de un montaje anterior
+            try:
+                old.unlink()
+            except OSError:
+                pass
+        out.replace(path)
+    finally:
         shutil.rmtree(tmp, ignore_errors=True)
-        raise
+
+
+@app.get("/api/projects/{pid}/prepare/{what}")
+def prepare(pid: str, what: str, fmt: str = "wav24"):
+    """Va creando el archivo y dice por dónde va, para que la descarga empiece al momento."""
+    item = _pack(pid, what, fmt)
+    if item["future"].done():
+        item["future"].result()
+    return {"ready": item["future"].done(), "progress": item["progress"]}
+
+
+@app.get("/api/projects/{pid}/export/{what}")
+def export(pid: str, what: str, fmt: str = "wav24"):
+    item = _pack(pid, what, fmt)
+    item["future"].result()
     update(pid, exported=True)
-    return FileResponse(out, filename=out.name, background=clean, headers={"X-Gain-Db": str(gain)})
+    return FileResponse(item["path"], filename=item["name"], headers={"X-Gain-Db": str(item["gain"])})
 
 
 # ---------- Varias canciones a la vez ----------
