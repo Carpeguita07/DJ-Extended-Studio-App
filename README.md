@@ -1,12 +1,12 @@
-# Extended Studio
+# DJ Studio Extended
 
-Aplicación de escritorio para DJ: analiza el BPM y los compases de una canción, separa sus pistas, crea una versión extended con intro instrumental y outro solo con la voz, y pone hot cues para rekordbox. Todo se procesa en tu ordenador.
+Aplicación de escritorio para DJ: analiza el BPM y los compases de una canción, separa sus pistas, crea una versión extended con intro instrumental y outro solo con la voz, y pone hot cues para rekordbox. Todo se procesa en tu ordenador. Hasta la versión 3.3 se llamaba Extended Studio.
 
-**[Manual en PDF](Manual%20de%20Extended%20Studio.pdf)**: instalación paso a paso, uso y solución de problemas.
+**[Manual en PDF](Manual%20de%20DJ%20Studio%20Extended.pdf)**: instalación paso a paso, uso y solución de problemas.
 
 ## Instalar
 
-Descarga `Extended Studio.exe` de este repositorio y ábrelo. No hace falta instalar Python. La primera vez descarga los componentes y crea un icono en el escritorio. Necesita Windows de 64 bits y espacio libre: 14 GB con tarjeta NVIDIA, 7 GB sin ella.
+Descarga `DJ Studio Extended.exe` de este repositorio y ábrelo. No hace falta instalar Python. La primera vez descarga los componentes y crea un icono en el escritorio. Necesita Windows de 64 bits y espacio libre: 14 GB con tarjeta NVIDIA, 7 GB sin ella.
 
 Con la primera canción descarga el modelo de separación: 80 MB en calidad rápida, 1,2 GB en alta y 1,8 GB en máxima.
 
@@ -14,11 +14,13 @@ Con la primera canción descarga el modelo de separación: 80 MB en calidad ráp
 
 Al abrirse, el programa compara su versión con la de `app/version.txt` en el repositorio público escrito en **Ajustes** (viene puesto este). Si hay una más nueva, la descarga y la instala. Sin conexión se abre igual, y si la versión nueva no arranca, vuelve a la anterior. Conserva las canciones guardadas, los modelos y los componentes.
 
-Para publicar una versión, sube los archivos cambiados, incluidos `app/version.txt` con un número mayor y el `.exe`, a la rama principal.
+Si vienes de Extended Studio, la primera vez que lo abras se actualiza y la segunda aparecen el nombre y el icono nuevos.
+
+Para publicar una versión, sube los archivos cambiados, incluidos `app/version.txt` con un número mayor y el `.exe`, a la rama principal. `Extended Studio.exe` es el mismo programa que `DJ Studio Extended.exe`: hace falta para que se actualicen las instalaciones 3.3 y anteriores.
 
 ### Crear el .exe
 
-`python escritorio/crear_exe.py <paquete Microsoft.Web.WebView2 descomprimido> "Extended Studio.exe"`. Usa el compilador de C# que trae Windows.
+`python escritorio/crear_exe.py <paquete Microsoft.Web.WebView2 descomprimido> "DJ Studio Extended.exe"`. Usa el compilador de C# que trae Windows.
 
 ## Crear una extended
 
@@ -31,11 +33,11 @@ Después puedes cambiar los estilos y la duración de la intro y la outro, o arr
 
 ### Transición entre partes
 
-La base de la intro llega entera a la canción y sigue debajo hasta que esta trae la suya, para que no quede un hueco. Si el trozo elegido tiene un corte, se rellena con el mismo tiempo de otro compás. En la salida, la base del final continúa bajo la voz de la outro y se va apagando. La outro termina donde la voz acaba la frase, con una bajada suave. «Corte directo» une las partes sin mezclarlas.
+La base de la intro llega entera a la canción y sigue debajo hasta que esta trae la suya, para que no quede un hueco. Si el trozo elegido tiene un corte, se rellena con el mismo tiempo de otro compás. En la salida, la base del final continúa bajo la voz de la outro y se va apagando. La outro sale del estribillo si se puede, a un volumen igualado con el final de la canción, y sus pausas se cubren con un eco a tempo. Termina donde la voz acaba la frase, con una bajada suave. «Corte directo» une las partes sin mezclarlas.
 
 ## Varias canciones a la vez
 
-Pulsa «Varias canciones», elige qué hacer (extended, pistas o las dos), la calidad y el formato, y añade o arrastra los archivos. Se procesan en cola y se guardan solas en `Música\Extended Studio`. Las que tengan compases dudosos quedan señaladas y puedes corregirlas hasta que cierres el programa.
+Pulsa «Varias canciones», elige qué hacer (extended, pistas o las dos), la calidad y el formato, y añade o arrastra los archivos. Se procesan en cola y se guardan solas en `Música\DJ Studio Extended` (o en `Música\Extended Studio`, si ya la tenías con archivos). Las que tengan compases dudosos quedan señaladas y puedes corregirlas hasta que cierres el programa.
 
 ## Separar pistas
 
@@ -45,13 +47,18 @@ Las dos funciones comparten el trabajo: si ya has hecho una, la otra no vuelve a
 
 ## Hot cues para rekordbox
 
-Pulsa «Hot cues», abre la colección exportada de rekordbox (Archivo, Biblioteca, Exportar colección en formato xml), elige canciones y pulsa «Buscar hot cues». Pone hasta 8 puntos por canción, uno por pad: A Inicio, B Ritmo, C Voz, D Estribillo, E Base, F Corte, G Estribillo final y H Salida. Después crea `Música\Extended Studio\Hot cues para rekordbox.xml`, que se importa desde el apartado «rekordbox xml» con «Importar a la colección».
+Pulsa «Hot cues», abre la colección exportada de rekordbox (Archivo, Biblioteca, Exportar colección en formato xml), elige canciones y pulsa «Buscar hot cues». Pone hasta 8 puntos por canción, uno por pad: A Inicio, B Ritmo, C Voz, D Estribillo, E Base, F Corte, G Estribillo final y H Salida. Después crea `Música\DJ Studio Extended\Hot cues para rekordbox.xml`, que se importa desde el apartado «rekordbox xml» con «Importar a la colección».
 
-Las canciones no se modifican. De cada exportación se guarda una copia en `Música\Extended Studio\Copias de rekordbox`, y «Volver a estos» prepara el archivo para recuperar los hot cues de esa fecha. Antes de la primera vez haz también una copia completa en rekordbox (Archivo, Biblioteca, Copia de seguridad de la biblioteca). Los pasos detallados y los problemas habituales están en el [manual](Manual%20de%20Extended%20Studio.pdf).
+Las canciones no se modifican. De cada exportación se guarda una copia en `Música\DJ Studio Extended\Copias de rekordbox`, y «Volver a estos» prepara el archivo para recuperar los hot cues de esa fecha. Antes de la primera vez haz también una copia completa en rekordbox (Archivo, Biblioteca, Copia de seguridad de la biblioteca). Los pasos detallados y los problemas habituales están en el [manual](Manual%20de%20DJ%20Studio%20Extended.pdf).
 
-## Guardar y espacio
+## Mis canciones y espacio
 
-Las canciones que abres son temporales: al cerrar el programa se borran, salvo las que marques con «Guardar». De las guardadas solo se conservan el archivo original y tres pistas, unos 70 MB por canción; lo demás se recalcula al abrirlas. En «Ajustes» se ve lo que ocupa cada una y se pueden eliminar. Tus archivos originales y lo descargado no se tocan.
+Las canciones que abres son temporales: al cerrar el programa se borran, salvo las que marques con «Guardar». De las guardadas se conservan el archivo original y tres pistas; lo demás se recalcula al abrirlas.
+
+- Si la abriste en MP3 o M4A, las pistas se guardan en MP3 a 320 kbps: unos 30 o 40 MB por canción. Las guardadas con versiones anteriores se convierten solas.
+- Si la abriste en WAV, FLAC o AIFF, se guardan sin pérdida: unos 100 MB o más.
+
+En «Mis canciones» ves lo que ocupa cada una, abres su carpeta con «Ver archivos» y las eliminas de una en una o varias a la vez. Tus archivos originales y lo descargado no se tocan.
 
 ## La onda
 

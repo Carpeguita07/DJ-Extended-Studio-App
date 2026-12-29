@@ -1,4 +1,4 @@
-"""Arranca Extended Studio y abre su ventana."""
+"""Arranca DJ Studio Extended y abre su ventana."""
 import os
 import socket
 import subprocess
@@ -45,5 +45,5 @@ if __name__ == "__main__":
     from app.server import app
     if show:
         threading.Thread(target=wait_and_open, daemon=True).start()
-    print(f"Extended Studio está en marcha en {URL}\nDeja esta ventana abierta mientras lo uses. Para salir, ciérrala.")
+    print(f"DJ Studio Extended está en marcha en {URL}\nDeja esta ventana abierta mientras lo uses. Para salir, ciérrala.")
     uvicorn.run(app, host="127.0.0.1", port=PORT, log_level="warning")
