@@ -8,7 +8,7 @@ Aplicación de escritorio para DJ: analiza el BPM y los compases de una canción
 
 Descarga `DJ Studio Extended.exe` de este repositorio y ábrelo. No hace falta instalar Python. La primera vez descarga los componentes y crea un icono en el escritorio. Necesita Windows de 64 bits y espacio libre: 14 GB con tarjeta NVIDIA, 7 GB sin ella.
 
-Con la primera canción descarga el modelo de separación: 80 MB en calidad rápida, 1,2 GB en alta y 1,8 GB en máxima.
+Con la primera canción descarga el modelo de separación: 80 MB en calidad rápida, 700 MB en alta y 1,6 GB en máxima.
 
 ### Actualizaciones
 
@@ -27,7 +27,9 @@ Para publicar una versión, sube los archivos cambiados, incluidos `app/version.
 1. **Abrir canción**: WAV, FLAC o AIFF para la mejor calidad. También MP3 y M4A.
 2. **Comprobar el ritmo**: pulsa ▶ y «Metrónomo». Las líneas rojas (compases) deben caer en el primer golpe de cada compás; las grises son los demás tiempos. Si no cuadra, muévelas con las flechas de «Compás 1».
 3. **Crear extended**: elige la calidad y pulsa el botón. La aplicación hace por dentro todo lo necesario.
-4. **Descargar**: escúchala y descárgala en WAV, FLAC o MP3 a 320 kbps.
+4. **Descargar**: escúchala y descárgala en WAV, FLAC o MP3 a 320 kbps. Se guarda en `Música\DJ Studio Extended\Extended`.
+
+En **Ajustes** eliges cómo quieres que se cree cada extended nueva (estilos, compases, transición, calidad y formato) para no repetirlo en cada canción.
 
 Después puedes cambiar los estilos y la duración de la intro y la outro, o arrastrar en la onda pequeña las marcas «Entra» y «Sale» y las zonas «Base» y «Voz». Pulsa «Actualizar extended» para aplicar los cambios.
 
@@ -37,17 +39,29 @@ La base de la intro llega entera a la canción y sigue debajo hasta que esta tra
 
 ## Varias canciones a la vez
 
-Pulsa «Varias canciones», elige qué hacer (extended, pistas o las dos), la calidad y el formato, y añade o arrastra los archivos. Se procesan en cola y se guardan solas en `Música\DJ Studio Extended` (o en `Música\Extended Studio`, si ya la tenías con archivos). Las que tengan compases dudosos quedan señaladas y puedes corregirlas hasta que cierres el programa.
+Pulsa «Varias canciones», elige qué hacer (extended, pistas, hot cues) y añade o arrastra los archivos. Primero se analizan todas y puedes revisar el BPM y la cuadrícula de cada una como si la abrieras suelta; las dudosas quedan señaladas. Después pulsa «Crear» y se hacen una detrás de otra.
+
+## Dónde se guarda
+
+En `Música\DJ Studio Extended` (o en `Música\Extended Studio`, si ya la tenías con archivos). El botón «Mis descargas» la abre.
+
+- `Extended`: las versiones extended.
+- `Pistas separadas`: una carpeta por canción.
+- `Copias de rekordbox`: copias de tus hot cues.
+
+El programa no se queda otra copia de lo descargado.
 
 ## Separar pistas
 
-Es una función independiente: no hace falta crear la extended. Abre una canción, elige la calidad en «Separar pistas» y pulsa el botón. Después puedes escuchar y descargar cada pista (voz, instrumental, batería, bajo y melodía), o todas en un ZIP, en WAV, FLAC o MP3 a 320 kbps.
+Es una función independiente: no hace falta crear la extended. Abre una canción, elige la calidad en «Separar pistas» y pulsa el botón. Después puedes escuchar y descargar cada pista (voz, instrumental, batería, bajo y melodía), o todas a la vez, en WAV, FLAC o MP3 a 320 kbps.
 
 Las dos funciones comparten el trabajo: si ya has hecho una, la otra no vuelve a separar la canción.
 
 ## Hot cues para rekordbox
 
-Pulsa «Hot cues», abre la colección exportada de rekordbox (Archivo, Biblioteca, Exportar colección en formato xml), elige canciones y pulsa «Buscar hot cues». Pone hasta 8 puntos por canción, uno por pad: A Inicio, B Ritmo, C Voz, D Estribillo, E Base, F Corte, G Estribillo final y H Salida. Después crea `Música\DJ Studio Extended\Hot cues para rekordbox.xml`, que se importa desde el apartado «rekordbox xml» con «Importar a la colección».
+El programa marca los hot cues de cada canción al crear su extended o separar sus pistas, y puedes quitarlos o añadir otros en el estudio. En «Hot cues», pestaña «Canciones del programa», se exportan a rekordbox: las extended van con su cuadrícula, y en las originales se respeta la ficha que ya tienen en tu colección.
+
+Para hacerlo con muchas canciones de golpe, abre en «Toda mi colección de rekordbox» la colección exportada de rekordbox (Archivo, Biblioteca, Exportar colección en formato xml), elige canciones y pulsa «Buscar hot cues». Pone hasta 8 puntos por canción, uno por pad: A Inicio, B Ritmo, C Voz, D Estribillo, E Base, F Corte, G Estribillo final y H Salida. Después crea `Música\DJ Studio Extended\Hot cues para rekordbox.xml`, que se importa desde el apartado «rekordbox xml» con «Importar a la colección».
 
 Las canciones no se modifican. De cada exportación se guarda una copia en `Música\DJ Studio Extended\Copias de rekordbox`, y «Volver a estos» prepara el archivo para recuperar los hot cues de esa fecha. Antes de la primera vez haz también una copia completa en rekordbox (Archivo, Biblioteca, Copia de seguridad de la biblioteca). Los pasos detallados y los problemas habituales están en el [manual](Manual%20de%20DJ%20Studio%20Extended.pdf).
 
@@ -70,9 +84,10 @@ En «Mis canciones» ves lo que ocupa cada una, abres su carpeta con «Ver archi
 ## Calidad
 
 - Rápida: un modelo ligero, unas 4 veces más rápido. Puede dejar restos de voz en la instrumental.
-- Alta y máxima: modelos RoFormer. Sin una tarjeta NVIDIA pueden tardar media hora o más por canción.
+- Alta: BS-RoFormer SW, que saca voz, batería y bajo de una pasada. Máxima: con más solape y la voz promediada con Mel-Band RoFormer. Sin una tarjeta NVIDIA pueden tardar media hora o más por canción.
 - La parte original de la extended se copia muestra a muestra, a su frecuencia original. En los compases de transición se le suma la base o la voz; con «Corte directo» no se le suma nada.
 - Voz + batería + bajo + melodía suman la canción original.
+- El MP3 a 320 kbps conserva las frecuencias hasta 20 kHz, pero no es idéntico al original. Para eso usa WAV o FLAC.
 - Un MP3 no gana calidad al exportarlo a WAV. Parte de un WAV o FLAC siempre que puedas.
 
 ## Carpetas
