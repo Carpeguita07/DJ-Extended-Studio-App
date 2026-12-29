@@ -31,7 +31,7 @@ Después puedes cambiar los estilos y la duración de la intro y la outro, o arr
 
 ### Transición entre partes
 
-La batería y el bajo de la intro se retiran poco a poco si el original empieza sin ellos, y siguen sonando mientras coge volumen. En la salida, la base del final continúa bajo la voz de la outro y se va apagando. «Corte directo» une las partes sin mezclarlas.
+La base de la intro llega entera a la canción y sigue debajo hasta que esta trae la suya, para que no quede un hueco. Si el trozo elegido tiene un corte, se rellena con el mismo tiempo de otro compás. En la salida, la base del final continúa bajo la voz de la outro y se va apagando. La outro termina donde la voz acaba la frase, con una bajada suave. «Corte directo» une las partes sin mezclarlas.
 
 ## Varias canciones a la vez
 
