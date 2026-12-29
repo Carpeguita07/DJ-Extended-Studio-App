@@ -500,7 +500,7 @@ const upload = guard(async f => {
   try { const d = new FormData(); d.append("file", f); await show(await api("", "POST", d)); }
   finally { $("open").disabled = $("drop").disabled = false; $("open").textContent = "Abrir canción"; $("file").value = ""; }
 });
-const opened = l => l.length > 1 || !$("batch").hidden ? addMany([...l]) : upload(l[0]);
+const opened = l => /\.xml$/i.test(l[0].name) ? copenFile(l[0]) : l.length > 1 || !$("batch").hidden ? addMany([...l]) : upload(l[0]);
 $("open").onclick = $("drop").onclick = () => $("file").click();
 $("file").onchange = e => upload(e.target.files[0]); $("file").multiple = false;
 let depth = 0;
@@ -527,11 +527,12 @@ async function bapi(path = "", method = "GET", body) {
   const r = await fetch("/api/batch" + path, { method, body }), j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : "Ha fallado la operación"); return j;
 }
-function view(name) { // "song", "batch" (varias canciones) o "settings"
+function view(name) { // "song", "batch" (varias canciones), "cues" o "settings"
   place = name; const other = name !== "song"; if (other && player.playing) player.pause();
+  $("cues").hidden = name !== "cues"; $("hot").setAttribute("aria-pressed", name === "cues"); if (name !== "cues") hush();
   $("batch").hidden = name !== "batch"; $("settings").hidden = name !== "settings"; $("many").setAttribute("aria-pressed", name === "batch"); $("cfg").setAttribute("aria-pressed", name === "settings");
   $("work").hidden = $("player").hidden = other || !song; $("empty").hidden = other || !!song; stale = true;
-  if (name === "batch") bpoll(); if (name === "settings") settings();
+  if (name === "batch") bpoll(); if (name === "settings") settings(); if (name === "cues") cload();
 }
 $("many").onclick = () => view(place === "batch" ? "song" : "batch");
 $("cfg").onclick = () => view(place === "settings" ? "song" : "settings");
@@ -570,6 +571,114 @@ function blist() {
   $("blist").replaceChildren(...l.map(i => row(i.name, i)), ...refused.map(([q, m]) => row(q, { message: m, state: "error" })), ...copying.map((q, k) => row(q.file.name, { message: k ? "Esperando" : "Copiando", state: "queued" })));
 }
 bpoll();
+
+// ---------- Hot cues para rekordbox ----------
+let clib = null, cstate = new Map(), crev = 0, cpend = 0, ctimer = 0, cshown = 100, cpicked = new Set(), cbegan = null;
+const chear = new Audio(); let cplaying = "", cstopAt = 0;
+const cfail = e => { $("cerror").textContent = e ? e.message || String(e) : ""; $("cerror").hidden = !e; if (e) $("cerror").scrollIntoView({ block: "nearest" }); };
+const ctry = fn => async (...a) => { cfail(null); try { await fn(...a); } catch (e) { console.error(e); cfail(e); } };
+async function capi(path = "", body) {
+  const opt = body === undefined ? {} : body instanceof FormData ? { method: "POST", body } : { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } };
+  const r = await fetch("/api/cues" + path, opt), j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : "Ha fallado la operación"); return j;
+}
+const cday = t => new Date(t * 1000).toLocaleString("es-ES", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" }), many = (n, one, more) => `${n.toLocaleString("es-ES")} ${n === 1 ? one : more}`;
+function clibrary(l, fresh) {
+  clib = l; if (fresh) { cstate.clear(); crev = 0; cpicked.clear(); cshown = 100; $("cdone").hidden = true; }
+  $("cinfo").textContent = l.loaded ? `${many(l.tracks.length, "canción", "canciones")}, exportadas el ${cday(l.when)}. Copia guardada.` : "";
+  $("copen").textContent = l.loaded ? "Abrir otro archivo" : "Abrir el archivo de rekordbox"; $("copen").classList.toggle("primary", !l.loaded); $("cpick").hidden = !l.loaded;
+  if (l.loaded && fresh) $("clist").replaceChildren(new Option("Toda la colección", ""), ...l.lists.map((p, i) => new Option(`${p.name} (${p.tracks.length})`, i)));
+  const prev = l.copies[l.copies.length - 1]; $("clast").hidden = l.loaded || !prev;
+  if (prev) { $("clast").textContent = `Seguir con el del ${cday(prev.when)}`; $("clast").onclick = ctry(async () => { clibrary(await capi("/reopen", { name: prev.name }), true); await cpoll(); }); }
+  $("ccopies").hidden = !l.copies.length;
+  $("ccopylist").replaceChildren(...l.copies.map((c, i) => {
+    const li = document.createElement("li"), t = document.createElement("span"), s = document.createElement("small"), b = document.createElement("button");
+    t.textContent = cday(c.when); s.textContent = `${many(c.with, "canción", "canciones")} con hot cues` + (i ? "" : ". La más antigua: tus hot cues antes de usar esta función"); t.append(s); b.textContent = "Volver a estos"; b.onclick = ctry(() => crestore(c)); li.append(t, b); return li;
+  }));
+  crows();
+}
+async function cload() { try { clibrary(await capi(), !clib); await cpoll(); } catch (e) { cfail(e); } }
+const copenFile = ctry(async f => {
+  view("cues"); if (cpend && !confirm("Hay canciones en marcha. Si abres otro archivo se cancelan las pendientes. ¿Continuar?")) return;
+  $("copen").disabled = true; $("copen").textContent = "Abriendo…"; hush();
+  try { const d = new FormData(); d.append("file", f); clibrary(await capi("/open", d), true); await cpoll(); } finally { $("copen").disabled = false; $("copen").textContent = clib?.loaded ? "Abrir otro archivo" : "Abrir el archivo de rekordbox"; }
+});
+$("hot").onclick = () => view(place === "cues" ? "song" : "cues");
+$("copen").onclick = () => $("xml").click();
+$("xml").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) copenFile(f); };
+function cfilter() {
+  if (!clib?.loaded) return []; const q = $("cfind").value.trim().toLowerCase(), l = clib.lists[$("clist").value], src = l ? l.tracks.map(i => clib.tracks[i]) : clib.tracks;
+  return src.filter(t => (!q || `${t.name} ${t.artist}`.toLowerCase().includes(q)) && (!$("cempty").checked || !t.hot));
+}
+for (const id of ["clist", "cempty"]) $(id).onchange = () => { cshown = 100; $("crows").scrollTop = 0; crows(); };
+$("cfind").oninput = () => { cshown = 100; crows(); }; $("cmore").onclick = () => { cshown += 200; crows(); };
+$("call").onchange = e => { for (const t of cfilter()) if (!t.problem) e.target.checked ? cpicked.add(t.i) : cpicked.delete(t.i); crows(); };
+function crow(t) {
+  const li = document.createElement("li"), c = document.createElement("input"), n = document.createElement("label"), a = document.createElement("small"), st = document.createElement("span"), s = cstate.get(t.i);
+  c.type = "checkbox"; c.id = n.htmlFor = "ct" + t.i; c.checked = cpicked.has(t.i); c.disabled = !!t.problem; c.onchange = () => { c.checked ? cpicked.add(t.i) : cpicked.delete(t.i); ctotals(); };
+  n.textContent = t.name; a.textContent = [t.artist, t.bpm && +t.bpm ? `${+(+t.bpm).toFixed(1)} BPM` : "", t.hot ? `ahora tiene ${many(t.hot, "hot cue", "hot cues")}` : "sin hot cues"].filter(Boolean).join(" · "); n.append(a);
+  st.className = "st" + (t.problem || s?.state === "error" ? " bad" : ""); st.textContent = t.problem || (!s ? "" : s.state === "running" ? `${s.message} ${Math.round(s.progress * 100)} %` : s.state === "done" ? many(s.cues.length - s.off.length, "punto", "puntos") : s.message);
+  li.dataset.i = t.i; li.append(c, n, st); if (s?.state !== "done") return li;
+  if (s.note) { const w = document.createElement("span"); w.className = "warn"; w.textContent = s.note; li.append(w); }
+  const box = document.createElement("div"); box.className = "pads";
+  clib.pads.forEach((p, k) => {
+    const q = s.cues.find(x => x.key === p.key), d = document.createElement("div"), pad = "ABCDEFGH"[k]; d.className = "pad";
+    if (!q) { d.classList.add("none"); d.textContent = pad; box.append(d); return; }
+    const off = s.off.includes(q.key), g = document.createElement("button"), x = document.createElement("button"), b = document.createElement("b"), v = document.createElement("span"), h = document.createElement("time"), id = `${t.i}-${q.key}`;
+    d.style.setProperty("--pad", `rgb(${q.color})`); d.classList.toggle("off", off); g.className = "go"; b.textContent = pad; v.textContent = q.name; h.textContent = mmss(q.time); g.append(b, v, h); g.title = "Escuchar desde aquí"; g.setAttribute("aria-pressed", cplaying === id); g.onclick = ctry(() => chearAt(t.i, q, id));
+    x.className = "x"; x.textContent = off ? "↺" : "✕"; x.title = off ? "Volver a ponerlo" : "Quitar este punto"; x.setAttribute("aria-label", `${x.title}: ${q.name}`); x.onclick = ctry(async () => cmerge(await capi("/toggle", { i: t.i, key: q.key, on: off })));
+    d.append(g, x); box.append(d);
+  });
+  li.append(box); return li;
+}
+function crows() {
+  const l = cfilter(), top = $("crows").scrollTop; $("crows").replaceChildren(...l.slice(0, cshown).map(crow)); $("crows").scrollTop = top; $("cmore").hidden = l.length <= cshown; $("cmore").textContent = `Mostrar más (quedan ${l.length - cshown})`; ctotals();
+}
+function ctotals() {
+  if (!clib?.loaded) return; const l = cfilter().filter(t => !t.problem), on = l.filter(t => cpicked.has(t.i)).length, todo = [...cpicked].filter(i => !["queued", "running", "done"].includes(cstate.get(i)?.state)).length, ready = [...cpicked].filter(i => cstate.get(i)?.state === "done").length;
+  $("call").checked = l.length > 0 && on === l.length; $("call").indeterminate = on > 0 && on < l.length; $("call").disabled = !l.length; $("calltext").textContent = l.length ? `Marcar las ${l.length.toLocaleString("es-ES")} de esta vista` : "No hay canciones que se puedan marcar aquí";
+  $("ccount").textContent = cpicked.size ? `${many(cpicked.size, "marcada", "marcadas")}` : ""; $("cstart").disabled = !todo; $("cstart").textContent = todo ? `Buscar hot cues en ${many(todo, "canción", "canciones")}` : "Buscar hot cues"; $("cstart").classList.toggle("primary", todo > 0 || !ready);
+  $("csend").hidden = ![...cstate.values()].some(s => s.state === "done"); $("csave").disabled = !ready; $("csave").textContent = ready ? `Crear el archivo para rekordbox (${many(ready, "canción", "canciones")})` : "Marca arriba alguna canción lista";
+  const all = [...cstate.values()], work = all.filter(s => ["queued", "running"].includes(s.state)); $("cstop").hidden = !work.some(s => s.state === "queued"); $("cbar").hidden = !work.length;
+  if (work.length) {
+    const set = all.filter(s => s.batch), got = set.reduce((v, s) => v + (["queued", "running"].includes(s.state) ? s.progress : 1), 0), el = cbegan ? (Date.now() - cbegan) / 1000 : 0; $("cbar").value = got / Math.max(1, set.length);
+    const left = got > .3 && el > 15 ? el / got * (set.length - got) : 0; $("cleft").textContent = `Quedan ${work.length}` + (left ? left < 90 ? ", alrededor de un minuto" : `, unos ${Math.round(left / 60)} minutos` : "") + ". Puedes dejarlo trabajando.";
+  } else $("cleft").textContent = "";
+}
+function cmerge(s) {
+  crev = s.rev; cpend = s.pending; $("hot").textContent = cpend ? `Hot cues (${cpend})` : "Hot cues";
+  for (const it of s.items) {
+    const was = cstate.get(it.i); it.batch = was?.batch || ["queued", "running"].includes(it.state); cstate.set(it.i, it);
+    const li = $("crows").querySelector(`[data-i="${it.i}"]`); if (li && clib?.loaded) li.replaceWith(crow(clib.tracks[it.i]));
+  }
+  if (!cpend) for (const it of cstate.values()) it.batch = false; ctotals();
+}
+async function cpoll() {
+  clearTimeout(ctimer); try { cmerge(await capi("/state?since=" + crev)); } catch { }
+  if (cpend) { cbegan ||= Date.now(); ctimer = setTimeout(cpoll, 1000); } else cbegan = null;
+}
+$("cstart").onclick = ctry(async () => { if (!cpend) cbegan = Date.now(); await capi("/start", { ids: [...cpicked] }); await cpoll(); });
+$("cstop").onclick = ctry(async () => { await capi("/cancel", {}); await cpoll(); });
+function hush() { chear.pause(); cplaying = ""; document.querySelectorAll(".pad .go[aria-pressed=true]").forEach(b => b.setAttribute("aria-pressed", false)); }
+async function chearAt(i, q, id) {
+  const again = cplaying === id; hush(); if (again) return; const url = `/api/cues/audio/${i}`;
+  if (!chear.src.endsWith(url)) chear.src = url; cplaying = id; document.querySelectorAll(`[data-i="${i}"] .go`).forEach((b, k) => { if (b.querySelector("span").textContent === q.name && b.querySelector("time").textContent === mmss(q.time)) b.setAttribute("aria-pressed", true); });
+  chear.currentTime = q.time; try { await chear.play(); } catch (e) { if (e.name === "AbortError") return; hush(); throw new Error("Este formato no se puede escuchar aquí, pero sus hot cues funcionan igual en rekordbox."); }
+}
+chear.onended = hush;
+function cfinish(r, title, note) {
+  $("cdonetitle").textContent = title; $("cdonenote").textContent = note || ""; $("cdonenote").hidden = !note; $("cpath").textContent = r.path; $("cplay").textContent = r.playlist; $("cdone").hidden = false; $("cdone").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+$("csave").onclick = ctry(async () => {
+  const r = await capi("/save", { ids: [...cpicked], keep: document.querySelector("[name=ckeep]:checked").value === "1" }); cfinish(r, `Archivo listo con ${many(r.songs, "canción", "canciones")}. Ahora, en rekordbox:`);
+});
+async function crestore(c) {
+  const r = await capi("/restore", { name: c.name }), n = r.empty.length;
+  cfinish(r, `Listo para volver a los hot cues del ${cday(c.when)} (${many(r.songs, "canción", "canciones")}). Ahora, en rekordbox:`, n ? `${n === 1 ? "Una canción no tenía" : `${n} canciones no tenían`} ningún hot cue. Si al importar siguen viéndose los nuevos, bórralos en rekordbox o restaura la copia completa: ${r.empty.slice(0, 5).join(", ")}${n > 5 ? "…" : ""}` : "");
+}
+$("ccopy").onclick = ctry(async () => { await navigator.clipboard.writeText($("cpath").textContent); $("ccopy").textContent = "Copiada ✓"; setTimeout(() => $("ccopy").textContent = "Copiar la ruta", 1800); });
+$("cfolder").onclick = ctry(() => capi("/folder", {})); $("ccopyfolder").onclick = ctry(() => capi("/folder", { copies: true }));
+cpoll();
 
 // ---------- Guardar, espacio y actualizaciones ----------
 $("keep").onclick = guard(async () => { const id = song.id, m = await api(`/${id}/saved`, "PUT", { saved: !song.saved }); if (song?.id === id) { song.saved = m.saved; ui(); } list(); });

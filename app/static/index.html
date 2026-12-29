@@ -13,9 +13,11 @@
   <select id="songs" aria-label="Canciones guardadas"></select>
   <button id="open">Abrir canción</button>
   <button id="many" aria-pressed="false">Varias canciones</button>
+  <button id="hot" aria-pressed="false">Hot cues</button>
   <button id="cfg" aria-pressed="false">Ajustes</button>
   <input type="file" id="file" accept="audio/*,.flac,.wav,.mp3,.m4a,.aiff,.aif,.ogg,.opus" hidden>
   <input type="file" id="files" accept="audio/*,.flac,.wav,.mp3,.m4a,.aiff,.aif,.ogg,.opus" multiple hidden>
+  <input type="file" id="xml" accept=".xml" hidden>
 </header>
 
 <p id="news" role="status" hidden></p>
@@ -34,6 +36,60 @@
       <p>Versión <span id="ver"></span>. El programa busca una nueva cada vez que se abre y la instala solo. Escribe el repositorio público de GitHub donde está.</p>
       <div class="actions"><input id="repo" type="text" placeholder="usuario/extended-studio" aria-label="Repositorio de GitHub" spellcheck="false"><button id="reposave" class="primary">Guardar y comprobar</button></div>
       <p id="repomsg" role="status"></p>
+    </div>
+  </section>
+
+  <section id="cues" hidden>
+    <div class="title">
+      <h2>Hot cues para rekordbox</h2>
+      <p>Busca hasta 8 puntos para mezclar en cada canción, uno por pad de la controladora, y los prepara para importarlos. Tus canciones no se modifican.</p>
+    </div>
+    <p id="cerror" role="alert" hidden></p>
+    <div class="panel need">
+      <h3>1. Abre tu colección</h3>
+      <p>En rekordbox: menú <b>Archivo</b>, <b>Biblioteca</b>, <b>Exportar colección en formato xml</b> (Export Collection in xml format). En algunas versiones está directamente en Archivo. Guárdalo y ábrelo aquí. Se guarda una copia intacta, para poder volver a tus hot cues de ahora.</p>
+      <div class="actions"><button id="copen" class="primary">Abrir el archivo de rekordbox</button><button id="clast" hidden></button><span id="cinfo" role="status"></span></div>
+    </div>
+    <div class="panel need" id="cpick" hidden>
+      <div class="head"><h3>2. Elige las canciones</h3><span id="ccount"></span></div>
+      <p>La primera vez prueba con dos o tres. Después de importarlas y ver que te convence, sigue con el resto.</p>
+      <div class="actions">
+        <select id="clist" aria-label="Lista de reproducción"></select>
+        <input id="cfind" type="text" placeholder="Buscar por título o artista" aria-label="Buscar canciones" spellcheck="false">
+        <label class="check"><input type="checkbox" id="cempty"> Solo las que no tienen hot cues</label>
+      </div>
+      <label class="check"><input type="checkbox" id="call"> <span id="calltext"></span></label>
+      <ul id="crows"></ul>
+      <button id="cmore" class="quiet" hidden>Mostrar más</button>
+      <div class="actions"><button id="cstart" class="primary">Buscar hot cues</button><button id="cstop" class="quiet" hidden>Cancelar las pendientes</button><span id="cleft" role="status"></span></div>
+      <progress id="cbar" max="1" value="0" aria-label="Progreso total" hidden></progress>
+    </div>
+    <div class="panel need" id="csend" hidden>
+      <h3>3. Llévalos a rekordbox</h3>
+      <div class="radios" role="radiogroup" aria-label="Qué hacer con los hot cues que ya tienes">
+        <label class="check"><input type="radio" name="ckeep" value="0" checked> Cambiar los que tengo por los nuevos</label>
+        <label class="check"><input type="radio" name="ckeep" value="1"> Conservar los míos y añadir solo en los pads libres</label>
+      </div>
+      <div class="actions"><button id="csave" class="primary">Crear el archivo para rekordbox</button></div>
+    </div>
+    <div class="panel need" id="cdone" hidden>
+      <h3 id="cdonetitle"></h3>
+      <p id="cdonenote" hidden></p>
+      <ol class="howto">
+        <li>Haz antes una copia completa: en rekordbox, <b>Archivo</b>, <b>Biblioteca</b>, <b>Copia de seguridad de la biblioteca</b> (Backup Library). Si pregunta por los archivos de música, responde que no.</li>
+        <li>Solo la primera vez: abre <b>Preferencias</b> (la rueda dentada). En <b>Avanzado</b>, <b>Base de datos</b>, apartado <b>rekordbox xml</b>, elige este archivo como <b>Biblioteca importada</b> (Imported Library):<span class="path"><code id="cpath"></code><button id="ccopy">Copiar la ruta</button></span>En <b>Vista</b>, <b>Diseño</b>, marca <b>rekordbox xml</b>.</li>
+        <li>En el árbol de la izquierda abre <b>rekordbox xml</b> y pulsa su botón de actualizar. Dentro de <b>Listas de reproducción</b> está <b id="cplay"></b>.</li>
+        <li>Pulsa esa lista, haz clic en una canción de la derecha y pulsa <b>Ctrl + A</b> para marcarlas todas. Clic derecho y <b>Importar a la colección</b> (Import To Collection). Cuando pregunte si quieres sustituir la información, responde que sí.</li>
+        <li>Si tenías la canción cargada en un deck, vuelve a cargarla para ver los cambios.</li>
+      </ol>
+      <p class="hint">No uses «Importar lista de reproducción»: crea la lista, pero no cambia los hot cues de las canciones que ya tienes.</p>
+      <div class="actions"><button id="cfolder">Abrir la carpeta</button></div>
+    </div>
+    <div class="panel need" id="ccopies" hidden>
+      <h3>Copias de tus hot cues</h3>
+      <p>Cada archivo de rekordbox que abres se guarda aquí tal cual. Para volver atrás, pulsa «Volver a estos» en la fecha que quieras e impórtalo igual que los nuevos.</p>
+      <ul id="ccopylist"></ul>
+      <div class="actions"><button id="ccopyfolder">Abrir la carpeta de copias</button></div>
     </div>
   </section>
 
