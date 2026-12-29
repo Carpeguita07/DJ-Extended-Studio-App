@@ -1,0 +1,11 @@
+audio-separator==0.49.2
+beat-this==1.1.0
+fastapi==0.170.1
+imageio-ffmpeg==0.8.2
+numpy==2.5.5
+onnxruntime-gpu==1.32.0
+python-multipart==0.0.37
+scipy==1.18.1
+soundfile==0.14.0
+soxr==1.2.0
+uvicorn==0.58.0
