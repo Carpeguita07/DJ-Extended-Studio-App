@@ -1,4 +1,4 @@
-"""Crea «Extended Studio.exe» con el compilador de C# que ya trae Windows.
+"""Crea «DJ Studio Extended.exe» con el compilador de C# que ya trae Windows.
 
 Uso: python escritorio/crear_exe.py <carpeta del paquete Microsoft.Web.WebView2 descomprimido> <salida.exe>
 """
@@ -26,8 +26,8 @@ with zipfile.ZipFile(tmp / "programa.zip", "w", zipfile.ZIP_DEFLATED) as z:
 S = 256
 im = Image.new("RGBA", (S * 4, S * 4), (0, 0, 0, 0))
 d = ImageDraw.Draw(im)
-d.rounded_rectangle((0, 0, S * 4 - 1, S * 4 - 1), 200, fill="#1a1c20")
-for x, h, c in ((150, 260, "#45bdb2"), (330, 520, "#ff7d5c"), (510, 700, "#ff7d5c"), (690, 440, "#ff7d5c"), (870 - 60, 200, "#cfd5dd")):
+d.rounded_rectangle((0, 0, S * 4 - 1, S * 4 - 1), 200, fill="#11141b")
+for x, h, c in ((142, 250, "#2fd3c3"), (303, 470, "#2fd3c3"), (464, 720, "#f1f4f8"), (625, 470, "#ff6a45"), (786, 250, "#ff6a45")):
     d.rounded_rectangle((x, 512 - h // 2, x + 96, 512 + h // 2), 40, fill=c)
 im.resize((S, S), Image.LANCZOS).save(tmp / "icono.ico", sizes=[(n, n) for n in (16, 24, 32, 48, 64, 128, 256)])
 

@@ -1,4 +1,4 @@
-// Extended Studio como programa de Windows: un solo .exe.
+// DJ Studio Extended como programa de Windows: un solo .exe.
 // Lleva dentro la aplicación. La primera vez prepara lo que necesita (Python, PyTorch...) y después
 // solo arranca el servidor local, oculto, y lo muestra en su propia ventana.
 // Se compila con el csc.exe que trae Windows (C# 5): ver crear_exe.ps1.
@@ -20,8 +20,8 @@ using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
-[assembly: AssemblyTitle("Extended Studio")]
-[assembly: AssemblyProduct("Extended Studio")]
+[assembly: AssemblyTitle("DJ Studio Extended")]
+[assembly: AssemblyProduct("DJ Studio Extended")]
 [assembly: AssemblyVersion("0.0.0.0")]     // crear_exe.py pone aquí app/version.txt
 
 static class Entrada
@@ -47,7 +47,7 @@ static class Entrada
         {
             if (!first)
             {   // ya está abierto: se trae al frente
-                foreach (var p in Process.GetProcessesByName(Process.GetCurrentProcess().ProcessName))
+                foreach (var p in Process.GetProcessesByName(Nombre.Hoy).Concat(Process.GetProcessesByName(Nombre.Antes)))
                     if (p.Id != Process.GetCurrentProcess().Id && p.MainWindowHandle != IntPtr.Zero)
                     {
                         if (IsIconic(p.MainWindowHandle)) ShowWindow(p.MainWindowHandle, 9);
@@ -66,6 +66,12 @@ static class Entrada
         Application.Run(v);
         return v.Codigo;
     }
+}
+
+// Hasta la versión 3.3 se llamaba «Extended Studio»: quien lo tenía conserva su carpeta y sus canciones
+static class Nombre
+{
+    public const string Hoy = "DJ Studio Extended", Antes = "Extended Studio", Exe = Hoy + ".exe", ExeAntes = Antes + ".exe";
 }
 
 static class Recursos
@@ -103,7 +109,7 @@ class Ventana : Form
     public Ventana(string[] a)
     {
         args = a;
-        Text = "Extended Studio";
+        Text = Nombre.Hoy;
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         BackColor = Fondo; ForeColor = Texto;
         Font = new Font("Segoe UI", 11);
@@ -113,7 +119,7 @@ class Ventana : Form
         Size = new Size(Math.Min((int)(1440 * k), area.Width), Math.Min((int)(980 * k), area.Height));
         MinimumSize = new Size((int)(420 * k), (int)(500 * k));
         box.Size = new Size((int)(560 * k), (int)(250 * k));
-        title.Font = new Font("Segoe UI Semibold", 20); title.Text = "Extended Studio"; title.SetBounds(0, 0, box.Width, (int)(46 * k));
+        title.Font = new Font("Segoe UI Semibold", 20); title.Text = Nombre.Hoy; title.SetBounds(0, 0, box.Width, (int)(46 * k));
         step.SetBounds(0, (int)(56 * k), box.Width, (int)(28 * k)); step.Text = "Abriendo…";
         track.SetBounds(0, (int)(92 * k), box.Width, (int)(8 * k)); track.BackColor = Color.FromArgb(45, 49, 56);
         fill.SetBounds(0, 0, 0, track.Height); fill.BackColor = Naranja; track.Controls.Add(fill); track.Visible = false;
@@ -140,7 +146,7 @@ class Ventana : Form
     DialogResult Preguntar(string t, MessageBoxButtons b)
     {
         var r = DialogResult.Cancel;
-        EnVentana(delegate { r = MessageBox.Show(this, t, "Extended Studio", b, MessageBoxIcon.Question); });
+        EnVentana(delegate { r = MessageBox.Show(this, t, Nombre.Hoy, b, MessageBoxIcon.Question); });
         return r;
     }
 
@@ -199,18 +205,20 @@ class Ventana : Form
         var a = Arg("--carpeta"); if (a != null) return Path.GetFullPath(a);
         var own = Path.GetDirectoryName(Application.ExecutablePath); if (EsApp(own)) return own;
         var fake = Arg("--base");     // las pruebas usan carpetas propias en lugar de las del usuario
-        var std = Path.Combine(fake ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Extended Studio");
+        var root = fake ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var std = Path.Combine(root, Nombre.Antes);     // si ya estaba instalado con el nombre antiguo, se queda donde está
+        if (!EsApp(std) && !File.Exists(Path.Combine(std, "carpeta.txt")) && !Directory.Exists(Path.Combine(std, ".venv"))) std = Path.Combine(root, Nombre.Hoy);
         var note = Path.Combine(std, "carpeta.txt");
         if (File.Exists(note)) { var p = File.ReadAllText(note).Trim(); if (EsApp(p)) return p; }
         if (EsApp(std)) return std;
-        Decir("Buscando si ya tienes Extended Studio en este ordenador…");
+        Decir("Buscando si ya tienes " + Nombre.Hoy + " en este ordenador…");
         var user = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile); var found = new List<string>();
         if (fake != null) Buscar(Path.Combine(fake, "Desktop"), 4, found);
         else foreach (var d in new[] { Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), Path.Combine(user, "Downloads"), Path.Combine(user, "OneDrive") }.Distinct())
             if (Directory.Exists(d)) Buscar(d, 4, found);
         if (fake == null) foreach (var d in new[] { "C:\\", user }) try { foreach (var s in Directory.GetDirectories(d, "Extended*")) Buscar(s, 2, found); } catch (UnauthorizedAccessException) { }
         foreach (var d in found.Distinct(StringComparer.OrdinalIgnoreCase))
-            if (Preguntar("Ya tienes Extended Studio instalado aquí:\n\n" + d + "\n\n¿Uso esa copia? Conserva tus canciones y no hay que volver a descargar nada.", MessageBoxButtons.YesNo) == DialogResult.Yes)
+            if (Preguntar("Ya tienes el programa instalado aquí:\n\n" + d + "\n\n¿Uso esa copia? Conserva tus canciones y no hay que volver a descargar nada.", MessageBoxButtons.YesNo) == DialogResult.Yes)
             {
                 Directory.CreateDirectory(std); File.WriteAllText(note, d); return d;
             }
@@ -262,7 +270,7 @@ class Ventana : Form
         {
             if (!e.FullName.StartsWith(root) || e.FullName.EndsWith("/")) continue;
             var n = e.FullName.Substring(root.Length);
-            if (!n.StartsWith("app/") && !Sueltos.Contains(n) && n != "Extended Studio.exe") continue;
+            if (!n.StartsWith("app/") && !Sueltos.Contains(n) && n != Nombre.Exe) continue;
             var f = Path.GetFullPath(Path.Combine(fresh, n.Replace('/', '\\')));
             if (!f.StartsWith(fresh + "\\")) throw new Aviso("La versión descargada no es válida.");
             Directory.CreateDirectory(Path.GetDirectoryName(f)); e.ExtractToFile(f, true);
@@ -288,7 +296,7 @@ class Ventana : Form
             }
         }
         catch { if (had) Volver(); throw; }
-        var exe = Path.Combine(fresh, "Extended Studio.exe");
+        var exe = Path.Combine(fresh, Nombre.Exe);
         if (File.Exists(exe)) try { CambiarExe(exe); } catch (Exception e) { Anotar("El .exe no se ha cambiado: " + e.Message); }
         try { Directory.Delete(fresh, true); } catch (IOException) { }
         if (had) recien = v.ToString();
@@ -303,16 +311,17 @@ class Ventana : Form
         if (Directory.Exists(app)) Directory.Delete(app, true);
         Directory.Move(Path.Combine(old, "app"), app);
         foreach (var n in Sueltos) if (n != "repositorio.txt" && File.Exists(Path.Combine(old, n))) File.Copy(Path.Combine(old, n), Path.Combine(home, n), true);
-        string mine = Path.Combine(home, "Extended Studio.exe"), aside = Path.Combine(old, "Extended Studio.exe");
+        string mine = Path.Combine(home, Nombre.Exe), aside = Path.Combine(old, Nombre.Exe);
         if (File.Exists(aside)) try { File.Delete(mine); File.Move(aside, mine); } catch (Exception e) { Anotar("El .exe no se ha podido devolver: " + e.Message); }
     }
 
     void CambiarExe(string nuevo)
     {   // un .exe abierto no se puede sobrescribir, pero sí cambiar de nombre
-        string mine = Path.Combine(home, "Extended Studio.exe"), aside = Path.Combine(home, "version_anterior", "Extended Studio.exe");
+        string mine = Path.Combine(home, Nombre.Exe), aside = Path.Combine(home, "version_anterior", Nombre.Exe);
         if (File.Exists(mine))
         {
             if (AssemblyName.GetAssemblyName(mine).Version >= AssemblyName.GetAssemblyName(nuevo).Version) return;
+            Directory.CreateDirectory(Path.GetDirectoryName(aside));
             if (File.Exists(aside)) File.Delete(aside);
             File.Move(mine, aside);
         }
@@ -394,14 +403,14 @@ class Ventana : Form
         while (Escucha(port))
         {
             if (Pedir("/api/system") == null) { port++; continue; }       // otro programa usa ese puerto
-            if (Preguntar("Extended Studio ya está abierto en otra ventana (la negra del .bat).\n\nCiérrala y pulsa Reintentar.", MessageBoxButtons.RetryCancel) != DialogResult.Retry)
-                throw new Aviso("Cierra la otra ventana de Extended Studio.");
+            if (Preguntar(Nombre.Hoy + " ya está abierto en otra ventana (la negra del .bat).\n\nCiérrala y pulsa Reintentar.", MessageBoxButtons.RetryCancel) != DialogResult.Retry)
+                throw new Aviso("Cierra la otra ventana de " + Nombre.Hoy + ".");
         }
     }
 
     void CopiarExe()
     {
-        string me = Application.ExecutablePath, mine = Path.Combine(home, "Extended Studio.exe");
+        string me = Application.ExecutablePath, mine = Path.Combine(home, Nombre.Exe);
        if (!string.Equals(me, mine, StringComparison.OrdinalIgnoreCase))
         {
             if (File.Exists(mine) && AssemblyName.GetAssemblyName(mine).Version > Assembly.GetExecutingAssembly().GetName().Version) return;
@@ -411,10 +420,13 @@ class Ventana : Form
         foreach (var d in new[] { Environment.SpecialFolder.DesktopDirectory, Environment.SpecialFolder.Programs })
             try
             {
-                var lnk = Path.Combine(Arg("--base") ?? Environment.GetFolderPath(d), "Extended Studio.lnk");
-                if (d == Environment.SpecialFolder.DesktopDirectory && File.Exists(Path.Combine(home, ".venv", "componentes.txt")) && !File.Exists(lnk)) continue;   // lo borró el usuario
-                dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")); dynamic s = sh.CreateShortcut(lnk);
+                string where = Arg("--base") ?? Environment.GetFolderPath(d), lnk = Path.Combine(where, Nombre.Hoy + ".lnk"), before = Path.Combine(where, Nombre.Antes + ".lnk");
+                dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+                bool had = File.Exists(before) && string.Equals((string)sh.CreateShortcut(before).TargetPath, Path.Combine(home, Nombre.ExeAntes), StringComparison.OrdinalIgnoreCase);
+                if (d == Environment.SpecialFolder.DesktopDirectory && File.Exists(Path.Combine(home, ".venv", "componentes.txt")) && !File.Exists(lnk) && !had) continue;   // lo borró el usuario
+                dynamic s = sh.CreateShortcut(lnk);
                 s.TargetPath = mine; s.WorkingDirectory = home; s.Save();
+                if (had) File.Delete(before);       // el mismo icono, con el nombre nuevo
             }
             catch (Exception e) { Anotar("Acceso directo: " + e.Message); }
     }
@@ -525,7 +537,7 @@ class Ventana : Form
         catch (Exception e)
         {   // sin WebView2: se abre en el navegador y esta ventana queda como interruptor
             Anotar(e.ToString()); Process.Start(url);
-            step.Text = "Extended Studio está abierto en tu navegador."; hint.Text = "Deja esta ventana abierta mientras lo uses. Al cerrarla se cierra la aplicación.";
+            step.Text = Nombre.Hoy + " está abierto en tu navegador."; hint.Text = "Deja esta ventana abierta mientras lo uses. Al cerrarla se cierra la aplicación.";
         }
         ready = true;
     }
@@ -548,8 +560,8 @@ class Ventana : Form
                 var names = Regex.Match(b, "\"names\":\\s*\\[(.*?)\\]").Groups[1].Value;
                 t = "No has guardado ni descargado:\n\n" + string.Join("\n", Regex.Matches(names, "\"((?:[^\"\\\\]|\\\\.)*)\"").Cast<Match>().Select(x => "   " + Regex.Unescape(x.Groups[1].Value))) + "\n\nAl cerrar se borrará del programa. Tu canción original no se toca.";
             }
-            if (t != null && MessageBox.Show(this, t + "\n\n¿Cerrar de todas formas?", "Extended Studio", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) { e.Cancel = true; return; }
-            Text = "Extended Studio: cerrando…"; Pedir("/api/close", "POST");
+            if (t != null && MessageBox.Show(this, t + "\n\n¿Cerrar de todas formas?", Nombre.Hoy, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) { e.Cancel = true; return; }
+            Text = Nombre.Hoy + ": cerrando…"; Pedir("/api/close", "POST");
         }
         closing = true;
         if (job != null) job.Cerrar();
