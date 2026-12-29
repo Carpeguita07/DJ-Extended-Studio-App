@@ -16,10 +16,6 @@ Al abrirse, el programa compara su versión con la de `app/version.txt` en el re
 
 Para publicar una versión, sube los archivos cambiados, incluidos `app/version.txt` con un número mayor y el `.exe`, a la rama principal.
 
-### Sin el .exe
-
-Con [Python 3.13](https://www.python.org/downloads/) instalado, descarga el proyecto (**Code > Download ZIP**), descomprímelo y abre `Extended Studio.bat`. Esa copia no se actualiza sola.
-
 ### Crear el .exe
 
 `python escritorio/crear_exe.py <paquete Microsoft.Web.WebView2 descomprimido> "Extended Studio.exe"`. Usa el compilador de C# que trae Windows.
@@ -71,4 +67,3 @@ Las canciones que abres son temporales: al cerrar el programa se borran, salvo l
 - `data`: canciones abiertas y guardadas. No se suben a GitHub.
 - `models`: modelos de separación.
 - `escritorio`: código del `.exe`.
-- `tests`: pruebas de precisión. `check_library.py lista.txt salida.jsonl` analiza una lista de canciones propias sin modificarlas.
