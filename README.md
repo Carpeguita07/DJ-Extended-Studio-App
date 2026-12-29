@@ -2,6 +2,8 @@
 
 Aplicación de escritorio para DJ: analiza el BPM y los compases de una canción, separa sus pistas y crea una versión extended con intro instrumental y outro solo con la voz. Todo se procesa en tu ordenador.
 
+**[Manual en PDF](Manual%20de%20Extended%20Studio.pdf)**: instalación paso a paso, uso y solución de problemas.
+
 ## Instalar
 
 Descarga `Extended Studio.exe` de este repositorio y ábrelo. No hace falta instalar Python. La primera vez descarga los componentes y crea un icono en el escritorio. Necesita Windows de 64 bits y espacio libre: 14 GB con tarjeta NVIDIA, 7 GB sin ella.
