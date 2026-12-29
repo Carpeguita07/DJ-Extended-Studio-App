@@ -103,6 +103,7 @@ fieldset label { display: grid; grid-template-columns: 100px minmax(0, 1fr); ali
 fieldset select { width: 100%; min-width: 0; }
 .line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; color: var(--soft); }
 fieldset .check, .check { display: flex; align-items: center; gap: 9px; color: var(--text); min-height: 36px; }
+.actions > .check + .check, .row > .check + .check { margin-left: 14px; }
 .check input { width: 18px; height: 18px; margin: 0; accent-color: var(--voice); flex: none; }
 .split { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 24px; }
 .split > :first-child { flex: 1 1 320px; min-width: 0; }
@@ -118,8 +119,14 @@ fieldset .check, .check { display: flex; align-items: center; gap: 9px; color: v
 #cues, #batch, #bopts, #bbox { display: flex; flex-direction: column; gap: 16px; }
 .three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 #blist { list-style: none; }
-#blist li { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 150px 84px; gap: 14px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); min-height: 57px; }
-#blist b { font-weight: 600; overflow-wrap: anywhere; }
+#blist { max-height: 372px; overflow-y: auto; } #blist li { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 130px 84px; gap: 14px; align-items: center; padding: 5px 0; border-top: 1px solid var(--line); min-height: 58px; } #blist li.now { background: var(--field); }
+#blist .open { flex-direction: column; align-items: flex-start; background: none; border-color: transparent; white-space: normal; text-align: left; font-weight: 600; overflow-wrap: anywhere; } #blist .open:disabled { opacity: 1; } #blist .open:hover:enabled { border-color: var(--soft); } #blist small { font-weight: 400; font-size: 14px; color: var(--soft); }
+#work.under { margin-top: 16px; } #bnav { justify-content: center; } #bpos { color: var(--soft); min-width: 14ch; text-align: center; font-variant-numeric: tabular-nums; }
+.link { background: none; border: 0; padding: 0; min-height: 0; color: var(--inst); text-decoration: underline; text-underline-offset: 3px; }
+.where { color: var(--inst); } #prefsok { color: var(--inst); } #outpath { color: var(--soft); font: 14px Consolas, monospace; overflow-wrap: anywhere; }
+#hotbox { grid-column: 1 / -1; } #hotbox .pads { max-width: none; } .tabs { flex-wrap: wrap; }
+#csongs { list-style: none; max-height: 560px; overflow-y: auto; } #csongs li { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 8px 12px; align-items: center; padding: 12px 8px 12px 0; border-top: 1px solid var(--line); }
+#csongs input { width: 18px; height: 18px; margin: 0; accent-color: var(--voice); } #csongs label { font-weight: 600; overflow-wrap: anywhere; } #csongs small { display: block; font-weight: 400; font-size: 14px; color: var(--soft); }
 #blist span { color: var(--soft); }
 #blist .warn { color: var(--drums); } #blist .bad { color: var(--voice); } #blist .ok { color: var(--inst); }
 #cinfo, #ccount, #cleft { color: var(--soft); }
@@ -136,7 +143,7 @@ fieldset .check, .check { display: flex; align-items: center; gap: 9px; color: v
 .pad .go[aria-pressed=true] { background: var(--text); color: var(--bg); border-radius: 0; }
 .pad .go[aria-pressed=true] * { color: var(--bg); }
 .pad .x { color: var(--soft); flex: none; }
-.pad.none { opacity: .4; padding: 9px 12px; font-size: 14px; } .pad.off .go { text-decoration: line-through; opacity: .5; }
+.pad.none { color: var(--soft); padding: 9px 12px; font-size: 14px; } .pad.none:has(.go) { padding: 0; border-style: dashed; } .pad.none .go b { color: var(--soft); } .pad.off .go { text-decoration: line-through; opacity: .5; }
 .radios { display: flex; flex-wrap: wrap; gap: 4px 24px; }
 .howto { margin: 0; padding-left: 22px; display: grid; gap: 10px; max-width: 80ch; } .howto li::marker { font-weight: 600; }
 .path { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 8px 0; } .path code { background: var(--bg); border-radius: 6px; padding: 8px 10px; overflow-wrap: anywhere; font: 14px Consolas, monospace; }
@@ -172,12 +179,13 @@ footer { position: sticky; bottom: 0; display: flex; align-items: center; gap: 1
   #open { white-space: normal; font-size: 14px; line-height: 1.2; padding: 7px 4px; } nav button { flex-direction: column; justify-content: center; gap: 5px; padding: 9px 2px; font-size: 13px; line-height: 1.15; white-space: normal; text-align: center; min-height: 62px; }
   .badge { position: absolute; top: 4px; right: 10px; margin: 0; } main { padding: 22px; } footer { padding: 10px 22px; gap: 14px; }
 }
+@media (max-width: 1280px) and (min-width: 1051px) { #tools { grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); } #stemlist li { grid-template-columns: 6px minmax(68px, 1fr) auto auto; gap: 8px; } #stemlist button { padding-inline: 10px; } #stemlist [data-act=mute] { min-width: 76px; } }
 @media (max-width: 1050px) { .three { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } #tools { grid-template-columns: minmax(0, 1fr); } footer { flex-wrap: wrap; } #vu { display: none; } #slist li { grid-template-columns: 18px minmax(0, 1fr) 96px; } #slist .actions { grid-column: 2 / -1; } }
 @media (max-width: 900px) { .pads { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 760px) {
   body { display: block; } header { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; border-right: 0; border-bottom: 1px solid var(--line); overflow: visible; }
   h1 { justify-content: flex-start; } h1 span { display: block; max-width: none; } #open { margin-left: auto; white-space: nowrap; padding: 7px 14px; }
-  nav { width: 100%; grid-template-columns: repeat(5, minmax(0, 1fr)); } nav button { font-size: 12px; min-height: 56px; } nav [aria-current]::before { left: 25%; right: 25%; top: auto; bottom: 0; width: auto; height: 3px; }
+  nav { width: 100%; grid-template-columns: repeat(3, minmax(0, 1fr)); } nav button { font-size: 12px; min-height: 56px; } nav [aria-current]::before { left: 25%; right: 25%; top: auto; bottom: 0; width: auto; height: 3px; }
   #blist li { grid-template-columns: minmax(0, 1fr) auto; } main { padding: 16px; } h2 { font-size: 26px; } .cols { grid-template-columns: minmax(0, 1fr); } .end { margin-left: 0; }
   #drop { min-height: 300px; padding: 20px; } #drop strong { font-size: 23px; } #hero { height: 100px; }
   #stemlist li { grid-template-columns: 6px 1fr auto; } #stemlist .hear { grid-column: 2 / -1; grid-row: 2; } #stemlist .vol { grid-row: 3; }

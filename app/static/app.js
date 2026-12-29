@@ -3,9 +3,10 @@ const $ = id => document.getElementById(id);
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const C = {}; for (const n of ["voice", "inst", "drums", "bass", "other", "mix", "text", "soft", "line"]) C[n] = css("--" + n);
 const STEMS = [["vocals", "Voz", C.voice], ["drums", "Batería", C.drums], ["bass", "Bajo", C.bass], ["other", "Melodía", C.other]];
+const many = (n, one, more) => `${n.toLocaleString("es-ES")} ${n === 1 ? one : more}`;
 const GAIN = 2; // los archivos internos se guardan a -6 dB
 
-let song = null, params = null, pollTimer = 0, dirty = false, autoFor = null, autoRender = false, place = "song";
+let song = null, params = null, pollTimer = 0, dirty = false, prefs = {}, autoFor = null, autoRender = false, place = "song";
 
 // ---------- Servidor ----------
 async function api(path, method = "GET", body) {
@@ -275,6 +276,7 @@ function draw() {
     }
   }
   for (const p of parts()) { const x0 = Math.max(0, X(p.a)), x1 = Math.min(w, X(p.b)); if (x1 > x0) { g2.fillStyle = p.color; g2.fillRect(x0, h - 14, x1 - x0, 14); if (x1 - x0 > 60) { g2.fillStyle = "#0b0d12"; g2.fillText(p.label, x0 + 7, h - 7); } } }
+  cueFlags(g2, X, w, TOP + wh - 15, wh, TOP);
   for (const f of flags()) { const x = X(f.t); if (x > -50 && x < w + 50) flag(g2, f, x, TOP, wh); }
   const c = Math.round(w / 2); g2.fillStyle = "#fff"; g2.fillRect(c - 1, 0, 2, h); // cursor
   g2.beginPath(); g2.moveTo(c - 7, 0); g2.lineTo(c + 7, 0); g2.lineTo(c, 9); g2.moveTo(c - 7, h); g2.lineTo(c + 7, h); g2.lineTo(c, h - 9); g2.fill();
@@ -297,7 +299,7 @@ function drawOver() {
     const y = OW + 5 + r.lane * LANE, a = X(r.a), b = X(r.b); g3.fillStyle = r.color; g3.beginPath(); g3.roundRect(a, y, Math.max(6, b - a), LANE - 4, 4); g3.fill();
     if (b - a > 40) { g3.fillStyle = "#0b0d12"; g3.fillText(r.label, a + 7, y + 9); } else if (b < w - 40) g3.fillText(r.label, b + 5, y + 9); else g3.fillText(r.label, a - 32, y + 9);
   }
-  for (const q of f) flag(g3, q, X(q.t), 0, OW);
+  cueFlags(g3, X, w, OW - 15, OW, 0); for (const q of f) flag(g3, q, X(q.t), 0, OW);
   g3.strokeStyle = "rgba(255,255,255,.75)"; g3.lineWidth = 1; g3.strokeRect(X(vis - span / 2) + .5, .5, X(span), OW - 1); g3.fillStyle = "#fff"; g3.fillRect(X(vis) - 1, 0, 2, OW);
 }
 function setSpan(s) { span = Math.max(2, Math.min(60, s)); localStorage.span = span; stale = true; }
@@ -348,17 +350,19 @@ function steps(busy) { // en qué punto está la canción y qué toca ahora
   const g = song.grid, j = song.job, done = song.extended && !dirty;
   const n = !g ? 1 : !song.separated && !busy ? 2 : done ? 4 : 3;
   [...$("steps").children].forEach((li, i) => { li.classList.toggle("done", i + 1 < n); if (i + 1 === n) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current"); });
-  $("next").textContent = !g ? "Buscando el BPM y los compases…"
+  $("steps").hidden = place !== "song";
+  $("next").textContent = place === "batch" && !busy && !song.separated && g ? "Comprueba el BPM y el compás 1 con el metrónomo. Si algo no cuadra, corrígelo aquí: se usará al crearla." : !g ? "Buscando el BPM y los compases…"
     : busy ? "Trabajando. Puedes escuchar la canción mientras tanto."
     : n === 2 ? "Pulsa ▶ y Metrónomo: las líneas rojas deben caer en el primer golpe de cada compás. Si está bien, elige abajo: crear la extended o separar las pistas."
     : n === 3 && !song.extended ? "Las pistas ya están listas para descargar. Si también quieres la extended, pulsa «Crear extended»."
     : n === 3 ? `Elige intro y outro y pulsa «Actualizar extended».`
     : "Ya está. Escúchala con ▶ y pulsa «Descargar extended».";
 }
+const live = j => !!j && ["queued", "running"].includes(j.state);
 function ui() {
   if (!song) return;
   stale = true;
-  const job = song.job, busy = !!job && ["queued", "running"].includes(job.state), g = song.grid, rendering = busy && job.kind === "render";
+  const wait = batch.items.find(i => i.id === song.id && ["queued", "running"].includes(i.state)), job = wait && !live(song.job) ? { kind: "batch", state: wait.state, message: wait.message, progress: wait.progress } : song.job, busy = live(job), g = song.grid, rendering = busy && job.kind === "render";
   $("name").textContent = song.name;
   $("facts").textContent = [mmss(song.duration), `${song.sr / 1000} kHz`.replace(".", ","), song.lossy ? "Archivo comprimido: la extended conserva su calidad, pero no puede superarla" : "Sin pérdida"].join(" · ");
   $("job").hidden = !busy || (rendering && !autoRender); $("rjob").hidden = !rendering;
@@ -390,10 +394,8 @@ function ui() {
   $("render").textContent = rendering ? "Creando…" : song.extended ? (dirty ? "Actualizar extended" : "Volver a crear") : "Crear extended";
   $("again").hidden = song.separated === "max"; $("again").disabled = busy; $("again").textContent = song.separated === "fast" ? "Separar otra vez en calidad alta" : "Separar otra vez en calidad máxima";
   const ready = !!song.extended && !dirty; $("render").classList.toggle("primary", !ready); $("dlext").classList.toggle("primary", ready);
-  $("dlext").hidden = $("fmtxl").hidden = !song.extended || dirty;
-  const f = $("fmt").value; $("dlext").href = `/api/projects/${song.id}/export/extended?fmt=${f}`; $("dlall").href = `/api/projects/${song.id}/export/all?fmt=${f}`;
-  document.querySelectorAll("[data-dl]").forEach(a => a.href = `/api/projects/${song.id}/export/${a.dataset.dl}?fmt=${f}`);
-  $("player").hidden = place !== "song"; $("keep").textContent = song.saved ? "Guardada ✓" : "Guardar"; $("keep").setAttribute("aria-pressed", song.saved); $("savednote").textContent = song.saved ? "" : "Sin guardar: se borra al cerrar"; $("remove").disabled = busy;
+  $("dlext").hidden = $("fmtxl").hidden = !song.extended || dirty; hotui(busy); bnav();
+  $("player").hidden = $("work").hidden; $("keep").textContent = song.saved ? "Guardada ✓" : "Guardar"; $("keep").setAttribute("aria-pressed", song.saved); $("savednote").textContent = song.saved ? "" : "Sin guardar: se borra al cerrar"; $("remove").disabled = busy;
   document.querySelectorAll("[data-src]").forEach(b => { b.setAttribute("aria-pressed", b.dataset.src === player.src); b.disabled = b.dataset.src === "stems" ? !song.separated : b.dataset.src === "extended" ? !song.extended : false; });
   $("jumps").hidden = !song.extended || player.src !== "extended";
   $("playicon").textContent = player.playing ? "❚❚" : "▶"; document.body.classList.toggle("playing", player.playing); $("play").setAttribute("aria-label", player.playing ? "Pausa" : "Reproducir");
@@ -401,6 +403,31 @@ function ui() {
   document.querySelectorAll("#stemlist [data-act]").forEach(b => { const k = b.dataset.k; const on = k === "instrumental" ? inst : player.state[k][b.dataset.act]; b.setAttribute("aria-pressed", on); if (b.dataset.act === "mute") b.textContent = on ? "Quitada" : "Quitar"; });
   document.querySelectorAll("#stemlist li").forEach(li => { const k = li.dataset.row; li.classList.toggle("off", heard && (k === "instrumental" ? solo.length > 0 && !inst : !player.level(k))); });
   $("allstems").disabled = !STEMS.some(([k]) => { const s = player.state[k]; return s.solo || s.mute || s.vol !== 1; });
+}
+const hotSet = () => player.src === "extended" ? song.extended?.hot : song.hot;
+function padBox(list, make, empty) { // ocho pads: los que tienen punto y los libres
+  return (song?.pads || clib?.pads || csongs.pads || []).map((p, k) => {
+    const q = list.find(x => x.key === p.key), d = document.createElement("div"), pad = "ABCDEFGH"[k]; d.className = "pad";
+    if (!q) { d.classList.add("none"); if (empty) empty(d, p, pad); else d.textContent = pad; return d; }
+    const g = document.createElement("button"), b = document.createElement("b"), v = document.createElement("span"), h = document.createElement("time");
+    d.style.setProperty("--pad", `rgb(${q.color})`); g.className = "go"; b.textContent = pad; v.textContent = q.name; h.textContent = mmss(q.time); g.append(b, v, h); g.title = "Escuchar desde aquí"; d.append(g); make(d, g, q); return d;
+  });
+}
+function hotui(busy) {
+  const set = hotSet(), ext = player.src === "extended"; $("hotbox").hidden = !song.grid; $("hotneed").hidden = !!set; $("hotpads").hidden = !set; $("hotfind").disabled = busy;
+  $("hottitle").textContent = ext ? "Hot cues de la extended" : "Hot cues"; $("hotauto").hidden = !set?.own; $("hotsend").hidden = !set; $("hotauto").disabled = busy;
+  $("hothint").textContent = set ? "Pulsa un pad para oírlo desde ahí. La ✕ lo quita. En un pad libre, + lo pone en el compás donde está el cursor." + (song.extended && !ext ? " La extended tiene los suyos: elígela en el reproductor." : "") : "Se marcan solos al crear la extended o separar las pistas. Si solo quieres los hot cues, búscalos aquí: es más rápido.";
+  if (set) $("hotpads").replaceChildren(...padBox(set.list, (d, g, q) => {
+    g.onclick = guard(() => player.play(q.time)); const x = document.createElement("button"); x.className = "x"; x.textContent = "✕"; x.title = "Quitar este punto"; x.setAttribute("aria-label", `Quitar ${q.name}`); x.onclick = guard(() => setHot(set.list.filter(c => c !== q))); d.append(x);
+  }, (d, p, pad) => { const g = document.createElement("button"); g.className = "go"; g.innerHTML = `<b>${pad}</b><span>+</span>`; g.title = "Poner aquí, en el compás del cursor"; g.setAttribute("aria-label", `Poner el pad ${pad} en el cursor`); g.onclick = guard(() => setHot([...set.list, { key: p.key, name: p.name, color: p.color, time: player.now() }])); d.append(g); }));
+}
+async function setHot(list) { await flushGrid(); const id = song.id, m = await api(`/${id}/cues`, "PUT", { extended: player.src === "extended", list }); if (song?.id === id) { song.hot = m.hot; song.extended = m.extended; ui(); } }
+$("hotfind").onclick = $("hotauto").onclick = guard(async () => { await flushGrid(); const m = await api(`/${song.id}/cues`, "POST"); song.job = m.job; ui(); poll(); });
+$("hotsend").onclick = () => { csel = new Set([song.id]); document.querySelector(`[name=cver][value="${song.extended ? 1 : 0}"]`).checked = true; ctab = "mine"; view("cues"); };
+function cueFlags(g, X, w, y, line, top) { // letra del pad sobre la onda
+  for (const q of hotSet()?.list || []) {
+    const x = Math.round(X(q.time)); if (x < -20 || x > w) continue; const c = `rgb(${q.color})`; g.fillStyle = c; g.fillRect(x - 1, top, 2, line); g.fillRect(x, y, 15, 15); g.fillStyle = "#0b0d12"; g.fillText("ABCDEFGH"[song.pads.findIndex(p => p.key === q.key)], x + 4, y + 8.5);
+  }
 }
 function bpmField() { const g = song.grid; if (g && document.activeElement !== $("bpm")) { const v = String(+(g.sections[sectionAt(here())]?.bpm ?? g.bpm).toFixed(3)); if ($("bpm").value !== v) $("bpm").value = v; } }
 function strip() {
@@ -425,7 +452,7 @@ for (const [k, label, color] of [["instrumental", "Instrumental", C.inst], ...ST
   li.innerHTML = `<span class="dot" style="background:${color}"></span><span class="who">${label}${full ? "<small>Todo menos la voz</small>" : ""}</span>
     <span class="hear"><button data-act="solo" data-k="${k}" aria-label="Oír sola: ${label}">Oír sola</button>${full ? "" : `<button data-act="mute" data-k="${k}" aria-label="Quitar ${label}">Quitar</button>`}</span>`
     + (full ? "" : `<label class="vol">Volumen <input type="range" min="0" max="1" step="0.01" value="1" data-vol="${k}" aria-label="Volumen de ${label}"><output>100 %</output></label>`)
-    + `<a class="btn" data-dl="${k}" aria-label="Descargar ${label}">Descargar</a>`;
+    + `<button data-save="${k}" aria-label="Descargar ${label}">Descargar</button>`;
   $("stemlist").append(li);
 }
 const toStems = () => { if (player.src !== "stems") { const was = player.playing, at = player.src === "extended" ? 0 : player.now(); setSource("stems"); if (!was) player.pos = at; } };
@@ -441,34 +468,56 @@ document.querySelectorAll("[data-vol]").forEach(r => r.oninput = () => { player.
 const resetStems = () => { for (const k in player.state) Object.assign(player.state[k], { mute: false, solo: false, vol: 1 }); document.querySelectorAll("[data-vol]").forEach(r => { r.value = 1; showVol(r); }); };
 $("allstems").onclick = () => { resetStems(); remix(); };
 
-// El archivo se prepara aparte: el botón dice por dónde va y la descarga empieza cuando está entero
+// Las descargas van directas a la carpeta de Música: el botón dice por dónde van
 const pause = ms => new Promise(r => setTimeout(r, ms));
-const warm = () => { if (song?.extended && !dirty) api(`/${song.id}/prepare/extended?fmt=${$("fmt").value}`).catch(() => { }); };
+const post = async (path, body) => { const r = await fetch(path, { method: "POST", body: JSON.stringify(body || {}), headers: { "Content-Type": "application/json" } }), j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : "Ha fallado la operación"); return j; };
 document.addEventListener("click", guard(async e => {
-  const a = e.target.closest("#dlext, #dlall, [data-dl]"); if (!a) return; e.preventDefault(); if (a.dataset.busy) return;
-  const url = a.getAttribute("href"), text = a.textContent; a.dataset.busy = "1"; a.setAttribute("aria-busy", "true");
+  const b = e.target.closest("[data-save]"); if (!b || b.dataset.busy) return;
+  const id = song.id, what = b.dataset.save, text = b.textContent, where = $(what === "extended" ? "wherex" : "wheres"); b.dataset.busy = "1"; b.setAttribute("aria-busy", "true"); where.hidden = true;
   try {
-    for (let r; !(r = await api(url.replace("/api/projects", "").replace("/export/", "/prepare/"))).ready;) { a.textContent = `Preparando… ${Math.round(r.progress * 100)} %`; await pause(250); }
-    const go = document.createElement("a"); go.href = url; go.download = ""; go.click();
-    a.textContent = "Descargando ✓"; await pause(1800);
-  } finally { a.textContent = text; delete a.dataset.busy; a.removeAttribute("aria-busy"); }
+    let r; while ((r = await api(`/${id}/save/${what}?fmt=${$("fmt").value}`, "POST")).state !== "done") { b.textContent = `Guardando… ${Math.round(r.progress * 100)} %`; await pause(250); }
+    if (song?.id === id) { where.textContent = `${{ nueva: "Guardada en", igual: "Ya estaba guardada en", cambiada: "Actualizada en" }[r.how]} ${r.path}`; where.hidden = false; }
+    b.textContent = "Guardada ✓"; await pause(1500);
+  } finally { b.textContent = text; delete b.dataset.busy; b.removeAttribute("aria-busy"); }
 }));
-const setFormat = v => { $("fmt").value = $("fmtx").value = localStorage.fmt = v; if (song) { ui(); warm(); } };
-$("fmt").onchange = $("fmtx").onchange = e => setFormat(e.target.value);
-if ([...$("fmt").options].some(o => o.value === localStorage.fmt)) setFormat(localStorage.fmt);
+document.addEventListener("click", guard(async e => { const b = e.target.closest("[data-folder]"); if (b) await post("/api/downloads/folder", { what: b.dataset.folder, id: b.closest("#work") ? song?.id : undefined }); }));
+$("goout").onclick = guard(() => post("/api/downloads/folder"));
+
+// ---------- Mis ajustes para los extended ----------
+const prefSel = [...document.querySelectorAll("[data-pref]")], NUM = ["intro_bars", "inst_len", "outro_bars", "voice_len", "mix_bars"];
+for (const k of ["intro_style", "outro_style", "mix_bars"]) document.querySelector(`[data-pref=${k}]`).innerHTML = $(k).innerHTML;
+let gpu = null;
+function applyPrefs(p) {
+  prefs = p; for (const q of prefSel) q.value = p[q.dataset.pref]; $("fmt").value = $("fmtx").value = p.fmt; setQuality(p.quality || (gpu === false ? "fast" : "high"));
+  const name = k => { const q = document.querySelector(`[data-pref=${k}]`); return q.selectedOptions[0].textContent.replace(/:.*| \(.*/, ""); };
+  $("bprefs").textContent = `Intro: ${name("intro_style").toLowerCase()}${p.intro_style === "ninguna" ? "" : `, ${p.intro_bars} compases`}. Outro: ${name("outro_style").toLowerCase()}${p.outro_style === "ninguna" ? "" : `, ${p.outro_bars} compases`}. Transición: ${name("mix_bars").toLowerCase()}. Calidad: ${qualities[0].selectedOptions[0].textContent.replace(/ \(.*/, "").toLowerCase()}. Formato: ${name("fmt")}.`;
+  if (song) ui();
+}
+async function savePrefs(change, method = "PUT") {
+  const r = await fetch("/api/settings", method === "PUT" ? { method, body: JSON.stringify(change), headers: { "Content-Type": "application/json" } } : { method }); if (!r.ok) throw new Error("No se han podido guardar los ajustes.");
+  applyPrefs(await r.json()); $("prefsok").textContent = "Guardado ✓"; clearTimeout(savePrefs.t); savePrefs.t = setTimeout(() => $("prefsok").textContent = "", 2500);
+}
+for (const q of prefSel) q.onchange = guard(() => savePrefs({ [q.dataset.pref]: NUM.includes(q.dataset.pref) ? +q.value : q.value }));
+$("prefsreset").onclick = guard(() => savePrefs(null, "DELETE"));
+$("fmt").onchange = $("fmtx").onchange = guard(e => savePrefs({ fmt: e.target.value }));
+$("always").onclick = guard(async () => {
+  const len = (k, ok) => params[k] === song.suggest[k] && !prefs[k] ? 0 : ok.includes(params[k]) ? params[k] : 0, o = { inst_len: len("inst_len", [2, 4, 8, 16]), voice_len: len("voice_len", [4, 8, 16]) };
+  for (const k of ["intro_style", "intro_bars", "outro_style", "outro_bars", "mix_bars"]) if ([...document.querySelector(`[data-pref=${k}]`).options].some(q => q.value === String(params[k]))) o[k] = params[k];
+  await savePrefs(o); $("always").textContent = "Guardado para las próximas ✓"; setTimeout(() => $("always").textContent = "Usar siempre estas opciones", 2500);
+});
 
 const render = guard(async () => { // el servidor la monta aparte y va diciendo por dónde va
   $("render").disabled = true; await flushGrid(); const id = song.id, { vocal_bars, auto_exit, ...p } = params, m = await api(`/${id}/render`, "POST", p);
   if (song?.id !== id) return; song.job = m.job; ui(); poll();
 });
 $("render").onclick = () => { autoRender = false; render(); };
-$("auto").onclick = guard(async () => { // las canciones de una versión anterior reciben la propuesta de ahora
-  if (song.suggest_algo !== song.algo) { $("auto").disabled = true; const id = song.id, m = await api(`/${id}/suggest`, "POST"); if (song?.id !== id) return; song.suggest = m.suggest; song.suggest_algo = m.suggest_algo; }
+$("auto").onclick = guard(async () => { // con los ajustes y la versión de ahora
+  $("auto").disabled = true; const id = song.id, m = await api(`/${id}/suggest`, "POST"); if (song?.id !== id) return; song.suggest = m.suggest; song.suggest_algo = m.suggest_algo;
   params = initial({ suggest: song.suggest }); dirty = true; ui();
 });
 const doSeparate = q => guard(async () => { await flushGrid(); song = await api(`/${song.id}/separate`, "POST", { quality: q() }); ui(); poll(); });
 const qualities = document.querySelectorAll("[data-quality]"), setQuality = v => qualities.forEach(q => q.value = v);
-qualities.forEach(q => q.onchange = () => { localStorage.quality = q.value; setQuality(q.value); });
+qualities.forEach(q => q.onchange = () => setQuality(q.value));
 const quality = () => qualities[0].value;
 $("make").onclick = () => { autoFor = song.id; doSeparate(quality)(); }; // separa y, al terminar, monta la extended
 $("separate").onclick = () => { autoFor = null; doSeparate(quality)(); };
@@ -482,16 +531,17 @@ function poll() {
       const j = m.job;
       if (j && ["queued", "running"].includes(j.state)) { song.job = j; ui(); return poll(); }
       if (j?.kind === "separation" && j.state === "done") { player.pause(); player.src = "mix"; for (const k in player.buffers) if (k !== "mix") delete player.buffers[k]; }
-      song = m; params = initial(m); dirty = false; ui(); if (j?.state === "error") fail(new Error(j.message)); list();
-      if (j?.kind === "render" && j.state === "done") { player.pause(); player.src = "mix"; setSource("extended"); warm(); }
+      song = m; params = initial(m); dirty = stalled(m); ui(); if (j?.state === "error") fail(new Error(j.message)); list();
+      if (j?.kind === "render" && j.state === "done") { player.pause(); player.src = "mix"; setSource("extended"); }
       if (autoFor === id && j?.kind === "separation") { autoFor = null; autoRender = true; if (j.state === "done") await render(); }
     } catch (e) { if (song?.id === id) { fail(new Error("Se ha perdido la conexión con la aplicación. Comprueba que su ventana sigue abierta.")); poll(); } }
   }, song.job?.kind === "render" ? 200 : 700);
 }
-async function show(m) {
-  player.clear(); resetStems(); clearTimeout(saveTimer); savePending = saveSuggest = false; waves = {}; waveBusy = {}; vis = 0; autoFor = null; autoRender = false; song = m; params = initial(m); dirty = !!m.extended && m.extended.algo !== m.algo; fail(null);
-  localStorage.last = m.id; view("song"); $("empty").hidden = true; $("work").hidden = false; ui(); list();
-  if (m.job && ["queued", "running"].includes(m.job.state)) poll(); else if (m.job?.state === "error") fail(new Error(m.job.message));
+const stalled = m => !!m.extended && m.extended.algo !== m.algo;
+async function show(m, at = "song") {
+  player.clear(); resetStems(); clearTimeout(saveTimer); savePending = saveSuggest = false; waves = {}; waveBusy = {}; vis = 0; autoFor = null; autoRender = false; song = m; params = initial(m); dirty = stalled(m); fail(null); $("wherex").hidden = $("wheres").hidden = true;
+  localStorage.last = m.id; view(at); ui(); list();
+  if (m.job && ["queued", "running"].includes(m.job.state)) poll(); else if (m.job?.state === "error") fail(new Error(m.job.message)); else if (m.separated && !m.hot && !m.waiting) $("hotfind").click(); // de una versión anterior
   await loadWave();
 }
 async function list() {
@@ -511,32 +561,33 @@ addEventListener("dragenter", e => { e.preventDefault(); depth++; document.body.
 addEventListener("dragleave", () => { if (--depth <= 0) document.body.classList.remove("over"); });
 addEventListener("dragover", e => e.preventDefault());
 addEventListener("drop", e => { e.preventDefault(); depth = 0; document.body.classList.remove("over"); if (e.dataTransfer.files.length) opened(e.dataTransfer.files); });
-$("remove").onclick = guard(async () => {
+$("remove").onclick = guard(async () => { if (place === "batch") return btry(() => bremove([song.id]))();
   if (!confirm(`¿Eliminar «${song.name}» de la aplicación, con sus pistas y su extended? Tu archivo original no se toca.`)) return;
   await api("/" + song.id, "DELETE"); player.clear(); clearTimeout(pollTimer); song = params = null; view("song"); list();
 });
 
 // ---------- Varias canciones a la vez ----------
-const BF = ["b_extended", "b_stems", "b_keep", "b_fmt", "b_intro_style", "b_intro_bars", "b_outro_style", "b_outro_bars", "b_mix_bars"];
-let copying = [], refused = [], batch = { items: [] }, batchTimer = 0;
-$("b_intro_style").innerHTML = $("intro_style").innerHTML; $("b_outro_style").innerHTML = $("outro_style").innerHTML; $("b_outro_style").value = "acapella"; $("b_fmt").value = "mp3";
-try { const o = JSON.parse(localStorage.batch || "{}"); for (const k of BF) if (k in o) { if ($(k).type === "checkbox") $(k).checked = o[k]; else $(k).value = o[k]; } } catch { }
-const bval = k => $(k).type === "checkbox" ? $(k).checked : $(k).value;
-function bform() { $("b_in").disabled = $("b_out").disabled = !$("b_extended").checked; $("badd").disabled = !$("b_extended").checked && !$("b_stems").checked; }
-for (const k of BF) $(k).onchange = () => { localStorage.batch = JSON.stringify(Object.fromEntries(BF.map(q => [q, bval(q)]))); bform(); };
-bform();
+const BF = ["b_extended", "b_stems", "b_cues", "b_review", "b_keep"];
+let copying = [], refused = [], batch = { items: [] }, batchTimer = 0, seen = new Set();
+try { const o = JSON.parse(localStorage.lote || "{}"); for (const k of BF) if (k in o) $(k).checked = o[k]; } catch { }
+const boptions = () => ({ ...Object.fromEntries(BF.map(k => [k.slice(2), $(k).checked])), quality: quality(), fmt: prefs.fmt || "mp3" });
+const bnone = () => !["b_extended", "b_stems", "b_cues"].some(k => $(k).checked);
+function bform() { $("b_cues").disabled = $("b_extended").checked || $("b_stems").checked; if ($("b_cues").disabled) $("b_cues").checked = true; $("badd").disabled = bnone(); blist(); }
+for (const k of BF) $(k).onchange = () => { localStorage.lote = JSON.stringify(Object.fromEntries(BF.map(q => [q, $(q).checked]))); bform(); };
 const bfail = e => { $("berror").textContent = e ? e.message || String(e) : ""; $("berror").hidden = !e; };
 async function bapi(path = "", method = "GET", body) {
-  const r = await fetch("/api/batch" + path, { method, body }), j = await r.json().catch(() => ({}));
+  const json = body && !(body instanceof FormData), r = await fetch("/api/batch" + path, { method, body: json ? JSON.stringify(body) : body, headers: json ? { "Content-Type": "application/json" } : {} }), j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : "Ha fallado la operación"); return j;
 }
+$("bgoprefs").onclick = () => view("settings");
 const PLACES = { song: ["deck"], batch: ["many", "batch"], cues: ["hot", "cues"], library: ["lib", "library"], settings: ["cfg", "settings"] }; // [botón, sección]
 function view(name) {
-  place = name; const other = name !== "song"; if (other && player.playing) player.pause(); if (name !== "cues") hush();
+  place = name; const other = name !== "song"; if (other && !(name === "batch" && inBatch()) && player.playing) player.pause(); if (name !== "cues") hush();
   for (const k in PLACES) { const [b, s] = PLACES[k]; if (k === name) $(b).setAttribute("aria-current", "page"); else $(b).removeAttribute("aria-current"); if (s) $(s).hidden = k !== name; }
-  $("work").hidden = $("player").hidden = other || !song; $("empty").hidden = other || !!song; stale = true; if (!$("empty").hidden) hero();
+  const inside = name === "batch" && inBatch(); $("work").hidden = $("player").hidden = !song || other && !inside; $("work").classList.toggle("under", inside); $("empty").hidden = other || !!song; if (song) ui(); stale = true; if (!$("empty").hidden) hero();
   if (name === "batch") bpoll(); if (name === "library") library(); if (name === "cues") cload(); scrollTo(0, 0);
 }
+const inBatch = () => !!song && batch.items.some(i => i.id === song.id);
 for (const k in PLACES) $(PLACES[k][0]).onclick = () => view(k);
 function badge(id, n) { const b = $(id).querySelector(".badge"); b.textContent = n || ""; b.hidden = !n; }
 function hero() { // lo que hace el programa, en un dibujo: intro, canción y outro
@@ -549,10 +600,10 @@ function hero() { // lo que hace el programa, en un dibujo: intro, canción y ou
   }
 }
 async function addMany(files) {
-  view("batch"); bfail(null); if ($("badd").disabled) return bfail(new Error("Marca al menos una opción: crear extended o separar pistas."));
-  const options = JSON.stringify({ ...Object.fromEntries(BF.map(k => [k.slice(2), bval(k)])), quality: quality() }), first = !copying.length;
+  view("batch"); bfail(null); if (bnone()) return bfail(new Error("Marca al menos una opción: extended, pistas o hot cues."));
+  const options = JSON.stringify(boptions()), first = !copying.length;
   copying.push(...files.map(file => ({ file, options }))); blist(); if (!first) return;
-  while (copying.length) { // se copian de una en una; la primera empieza a procesarse enseguida
+  while (copying.length) { // se copian de una en una; la primera empieza a analizarse enseguida
     const { file, options: o } = copying[0], d = new FormData(); d.append("file", file); d.append("options", o);
     try { await bapi("", "POST", d); } catch (e) { refused.push([file.name, e.message]); }
     copying.shift(); await bpoll();
@@ -560,29 +611,53 @@ async function addMany(files) {
 }
 $("badd").onclick = () => $("files").click();
 $("files").onchange = e => { const l = [...e.target.files]; e.target.value = ""; if (l.length) addMany(l); };
-const bdo = path => async () => { try { bfail(null); const j = await bapi(path, "POST"); if (j.items) batch = j; blist(); } catch (e) { bfail(e); } };
-$("bfolder").onclick = bdo("/folder"); $("bclear").onclick = () => { refused = []; bdo("/clear")(); };
-$("bcancel").onclick = () => { copying.splice(1); bdo("/cancel")(); };
+const btry = fn => async (...a) => { bfail(null); try { await fn(...a); } catch (e) { console.error(e); bfail(e); } };
+const btodo = () => batch.items.filter(i => i.bpm && ["ready", "error"].includes(i.state));
+$("bstart").onclick = btry(async () => { await flushGrid(); batch = await bapi("/start", "POST", { ids: btodo().map(i => i.id), options: boptions() }); blist(); ui(); bpoll(); });
+$("bcancel").onclick = btry(async () => { copying.splice(1); batch = await bapi("/cancel", "POST"); blist(); ui(); });
+$("bclear").onclick = btry(async () => {
+  const l = batch.items.filter(i => i.state === "done"); refused = [];
+  if (l.length && !confirm(`¿Quitar ${many(l.length, "canción terminada", "canciones terminadas")} de la lista? Los archivos que ya están en tu carpeta de Música no se tocan.`)) return blist();
+  await bremove(l.map(i => i.id));
+});
+async function bremove(ids) {
+  if (song && ids.includes(song.id)) { player.clear(); clearTimeout(pollTimer); song = params = null; }
+  batch = await bapi("/remove", "POST", { ids }); view("batch"); blist(); list();
+}
+const bopen = guard(async id => { if (savePending) await flushGrid(); if (song?.id !== id) await show(await api("/" + id), "batch"); seen.add(id); blist(); $("work").scrollIntoView({ behavior: "smooth", block: "start" }); });
+const bready = () => batch.items.filter(i => i.bpm);
+function bstep(d) { const l = bready(), i = l.findIndex(q => q.id === song.id) + d; if (l[i]) bopen(l[i].id); }
+$("bprev").onclick = () => bstep(-1); $("bnext").onclick = () => bstep(1);
+function bnav() { const l = bready(), i = l.findIndex(q => q.id === song?.id); $("bnav").hidden = place !== "batch" || i < 0; $("bpos").textContent = `Canción ${i + 1} de ${l.length}`; $("bprev").disabled = i < 1; $("bnext").disabled = i < 0 || i >= l.length - 1; }
 async function bpoll() {
-  clearTimeout(batchTimer);
-  try { batch = await bapi(); blist(); } catch { }
-  if (copying.length || batch.items.some(i => ["queued", "running"].includes(i.state))) batchTimer = setTimeout(bpoll, 1000); else if (batch.items.length) list().catch(() => { });
+  clearTimeout(batchTimer); const was = batch.items;
+  try {
+    batch = await bapi(); blist(); const it = song && batch.items.find(i => i.id === song.id), old = it && was.find(i => i.id === it.id);
+    if (it && live(old) && !live(it)) { // la que está abierta acaba de terminar
+      const id = song.id, m = await api("/" + id); if (song?.id === id) { player.pause(); player.src = "mix"; for (const k in player.buffers) if (k !== "mix") delete player.buffers[k]; song = m; params = initial(m); dirty = stalled(m); if (m.extended) setSource("extended"); ui(); loadWave(); }
+    } else if (it && place === "batch") ui();
+    const first = bready().find(i => !live(i)); if (place === "batch" && $("b_review").checked && first && !inBatch() && !seen.size) { seen.add(first.id); await show(await api("/" + first.id), "batch"); blist(); }
+  } catch (e) { console.error(e); }
+  if (copying.length || batch.items.some(live)) batchTimer = setTimeout(bpoll, 1000); else if (batch.items.length) list().catch(() => { });
 }
 function blist() {
-  const l = batch.items, on = l.filter(i => ["queued", "running"].includes(i.state)).length + copying.length, n = l.length + copying.length + refused.length, done = l.filter(i => i.state === "done").length;
-  badge("many", on); $("bbox").hidden = !n; $("bwhere").textContent = batch.folder ? `Los archivos se guardan en ${batch.folder}` : "";
-  $("bcount").textContent = on ? `${done} de ${n} listas` : `Terminado: ${done} de ${n} listas`; $("btotal").value = n ? l.reduce((s, i) => s + (["queued", "running"].includes(i.state) ? i.progress : 1), refused.length) / n : 0;
-  $("bcancel").hidden = !l.some(i => i.state === "queued") && copying.length < 2; $("bclear").hidden = !refused.length && !l.some(i => !["queued", "running"].includes(i.state));
+  const l = batch.items, on = l.filter(live).length + copying.length, n = l.length + copying.length + refused.length, done = l.filter(i => i.state === "done").length, todo = btodo().length;
+  badge("many", on); $("bbox").hidden = !n;
+  $("bcount").textContent = copying.length || l.some(i => live(i) && i.stage === "analysis") ? `Analizando: ${bready().length} de ${n}` : done || on ? `${done} de ${n} terminadas` : `${many(todo, "canción lista", "canciones listas")} para revisar`;
+  $("btotal").hidden = !on; $("btotal").value = n ? l.reduce((s, i) => s + (live(i) ? i.progress : 1), refused.length) / n : 0;
+  $("bcancel").hidden = !l.some(i => i.state === "queued") && copying.length < 2; $("bclear").hidden = !refused.length && !done;
+  $("bstart").hidden = !todo; $("bstart").disabled = bnone(); $("bstart").textContent = `${$("b_extended").checked ? "Crear" : $("b_stems").checked ? "Separar" : "Marcar"} ${todo === 1 ? "la canción" : `las ${todo} canciones`}`;
   const row = (name, i) => {
-    const li = document.createElement("li"), b = document.createElement("b"), s = document.createElement("span"), c = document.createElement("span"), a = document.createElement("span"); b.textContent = name; s.textContent = i.note && i.state === "done" ? i.note : i.message;
-    s.className = i.state === "error" ? "bad" : i.state === "done" ? (i.note ? "warn" : "ok") : "";
+    const li = document.createElement("li"), b = document.createElement("button"), t = document.createElement("small"), s = document.createElement("span"), c = document.createElement("span"), x = document.createElement("button");
+    b.className = "open"; b.textContent = name; t.textContent = i.bpm ? `${+i.bpm.toFixed(2)} BPM` + (seen.has(i.id) ? " · Revisada" : "") : ""; b.append(t); b.disabled = !i.bpm; if (i.id) b.onclick = () => bopen(i.id); if (i.id && i.id === song?.id) { li.className = "now"; b.setAttribute("aria-current", "true"); }
+    s.textContent = i.note && !live(i) && i.state !== "error" ? i.note : i.message; s.className = i.state === "error" ? "bad" : i.note && !live(i) ? "warn" : i.state === "done" ? "ok" : "";
     if (i.state === "running") { const p = document.createElement("progress"); p.max = 1; p.value = i.progress; p.setAttribute("aria-label", "Progreso de " + name); c.append(p); }
-    if (i.id && i.kept && i.state === "done") { const o = document.createElement("button"); o.textContent = "Abrir"; o.onclick = guard(async () => show(await api("/" + i.id))); a.append(o); }
-    li.append(b, s, c, a); return li;
+    x.textContent = "Quitar"; x.className = "quiet"; x.hidden = !i.id || live(i); x.setAttribute("aria-label", `Quitar de la lista: ${name}`); x.onclick = btry(async () => { if (i.state === "done" || confirm(`¿Quitar «${name}» de la lista? Tu archivo original no se toca.`)) await bremove([i.id]); });
+    li.append(b, s, c, x); return li;
   };
-  $("blist").replaceChildren(...l.map(i => row(i.name, i)), ...refused.map(([q, m]) => row(q, { message: m, state: "error" })), ...copying.map((q, k) => row(q.file.name, { message: k ? "Esperando" : "Copiando", state: "queued" })));
+  const top = $("blist").scrollTop; $("blist").replaceChildren(...l.map(i => row(i.name, i)), ...copying.map(q => row(q.file.name, { state: "", message: "Copiando", note: "" })), ...refused.map(([n, m]) => row(n, { state: "error", message: m, note: "" }))); $("blist").scrollTop = top; bnav();
 }
-bpoll();
+bform(); bpoll();
 
 // ---------- Hot cues para rekordbox ----------
 let clib = null, cstate = new Map(), crev = 0, cpend = 0, ctimer = 0, cshown = 100, cpicked = new Set(), cbegan = null;
@@ -594,26 +669,63 @@ async function capi(path = "", body) {
   const r = await fetch("/api/cues" + path, opt), j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : "Ha fallado la operación"); return j;
 }
-const cday = t => new Date(t * 1000).toLocaleString("es-ES", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" }), many = (n, one, more) => `${n.toLocaleString("es-ES")} ${n === 1 ? one : more}`;
+// Las canciones abiertas en el programa ya traen sus puntos: solo hay que elegir y exportar
+let ctab = "mine", csel = new Set(), csongs = { songs: [], loaded: false }, ctouched = false;
+const cext = () => document.querySelector("[name=cver]:checked").value === "1";
+const cfits = q => cext() ? !!q.extended?.length : !!q.original.length && (!csongs.loaded || q.found !== null);
+function ctabs() {
+  const mine = ctab === "mine", ext = cext(); $("cmine").setAttribute("aria-pressed", mine); $("ccol").setAttribute("aria-pressed", !mine);
+  $("cprog").hidden = $("cexp").hidden = !mine; $("copenbox").hidden = mine && ext; $("copentitle").textContent = mine ? "2. Abre tu colección" : "1. Abre tu colección"; $("cexptitle").textContent = ext ? "2. Expórtalos" : "3. Expórtalos";
+  $("cpick").hidden = mine || !clib?.loaded; $("ccopies").hidden = mine && ext || !clib?.copies.length; $("ckeep2").hidden = ext; if (mine) $("csend").hidden = true; else ctotals();
+  $("cexpnote").textContent = ext ? "Se guarda cada extended en su carpeta, si aún no lo estaba, y se crea el archivo que se importa en rekordbox con su cuadrícula y sus hot cues." : "Se busca cada canción en tu colección y se le ponen los hot cues. Su cuadrícula, su valoración y tus comentarios se quedan como están.";
+}
+$("cmine").onclick = () => { ctab = "mine"; $("cdone").hidden = true; csload(); }; $("ccol").onclick = () => { ctab = "all"; $("cdone").hidden = true; ctabs(); };
+document.querySelectorAll("[name=cver]").forEach(q => q.onchange = () => { $("cdone").hidden = true; csrows(); });
+async function csload() { csongs = await capi("/songs"); csongs.pads = csongs.pads || song?.pads; csrows(); }
+function csrows() {
+  const ext = cext(), l = csongs.songs; ctabs(); $("csempty").hidden = l.length > 0; $("csalll").hidden = l.length < 2;
+  if (!ctouched && !csel.size) l.filter(cfits).forEach(q => csel.add(q.id));
+  $("csongs").replaceChildren(...l.map(q => {
+    const li = document.createElement("li"), c = document.createElement("input"), n = document.createElement("label"), i = document.createElement("small"), b = document.createElement("button"), box = document.createElement("div"), list = ext ? q.extended : q.original, ok = cfits(q);
+    c.type = "checkbox"; c.id = n.htmlFor = "cs" + q.id; c.checked = ok && csel.has(q.id); c.disabled = !ok; c.onchange = () => { ctouched = true; c.checked ? csel.add(q.id) : csel.delete(q.id); cstotals(); };
+    n.textContent = q.name; i.textContent = [`${+q.bpm.toFixed(2)} BPM`, ext ? (q.extended ? (q.extended.length ? many(q.extended.length, "punto", "puntos") : "Sin hot cues: ábrela y pulsa Marcar hot cues") : "Todavía no tiene extended") : !q.original.length ? "Sin hot cues: ábrela y pulsa Marcar hot cues" : csongs.loaded ? (q.found !== null ? "Está en tu colección" : "No la encuentro en la colección abierta") : many(q.original.length, "punto", "puntos")].join(" · "); n.append(i);
+    b.textContent = "Abrir y retocar"; b.className = "quiet"; b.setAttribute("aria-label", `Abrir y retocar: ${q.name}`); b.onclick = ctry(async () => { if (savePending) await flushGrid(); const m = await api("/" + q.id); await show(m); if (ext && m.extended) setSource("extended"); });
+    box.className = "pads"; if (list?.length) box.append(...padBox(list, (d, g, p) => { const id = `${q.id}${ext}${p.key}`; g.dataset.id = id; g.setAttribute("aria-pressed", cplaying === id); g.onclick = ctry(() => chearAt(`/api/projects/${q.id}/audio/${ext ? "extended" : "mix"}`, p.time, id)); }));
+    li.append(c, n, b); if (list?.length) li.append(box); return li;
+  }));
+  cstotals();
+}
+function cstotals() {
+  const l = csongs.songs.filter(cfits), on = l.filter(q => csel.has(q.id)).length; $("csall").checked = l.length > 0 && on === l.length; $("csall").indeterminate = on > 0 && on < l.length;
+  $("cgo").disabled = !on || !cext() && !csongs.loaded; $("cgo").textContent = on ? `Exportar a rekordbox (${many(on, "canción", "canciones")})` : "Exportar a rekordbox";
+}
+$("csall").onchange = e => { ctouched = true; for (const q of csongs.songs.filter(cfits)) e.target.checked ? csel.add(q.id) : csel.delete(q.id); csrows(); };
+$("cgo").onclick = ctry(async () => {
+  const ext = cext(), ids = csongs.songs.filter(q => cfits(q) && csel.has(q.id)).map(q => q.id), b = $("cgo"); b.disabled = true; b.textContent = "Preparando…";
+  try {
+    const r = await capi("/export", { ids, extended: ext, keep: document.querySelector("[name=ckeepm]:checked").value === "1", fmt: prefs.fmt });
+    cfinish(r, `Archivo listo con ${many(r.songs, "canción", "canciones")}. Ahora, en rekordbox:`, [...r.notes.slice(0, 5), r.missing.length ? `No se han incluido: ${r.missing.slice(0, 5).join(", ")}${r.missing.length > 5 ? "…" : ""}.` : ""].filter(Boolean).join(" "), ext);
+  } finally { cstotals(); }
+});
+const cday = t => new Date(t * 1000).toLocaleString("es-ES", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
 function clibrary(l, fresh) {
   clib = l; if (fresh) { cstate.clear(); crev = 0; cpicked.clear(); cshown = 100; $("cdone").hidden = true; }
   $("cinfo").textContent = l.loaded ? `${many(l.tracks.length, "canción", "canciones")}, exportadas el ${cday(l.when)}. Copia guardada.` : "";
-  $("copen").textContent = l.loaded ? "Abrir otro archivo" : "Abrir el archivo de rekordbox"; $("copen").classList.toggle("primary", !l.loaded); $("cpick").hidden = !l.loaded;
+  $("copen").textContent = l.loaded ? "Abrir otro archivo" : "Abrir el archivo de rekordbox"; $("copen").classList.toggle("primary", !l.loaded); 
   if (l.loaded && fresh) $("clist").replaceChildren(new Option("Toda la colección", ""), ...l.lists.map((p, i) => new Option(`${p.name} (${p.tracks.length})`, i)));
   const prev = l.copies[l.copies.length - 1]; $("clast").hidden = l.loaded || !prev;
-  if (prev) { $("clast").textContent = `Seguir con el del ${cday(prev.when)}`; $("clast").onclick = ctry(async () => { clibrary(await capi("/reopen", { name: prev.name }), true); await cpoll(); }); }
-  $("ccopies").hidden = !l.copies.length;
+  if (prev) { $("clast").textContent = `Seguir con el del ${cday(prev.when)}`; $("clast").onclick = ctry(async () => { clibrary(await capi("/reopen", { name: prev.name }), true); await csload(); await cpoll(); }); }
   $("ccopylist").replaceChildren(...l.copies.map((c, i) => {
     const li = document.createElement("li"), t = document.createElement("span"), s = document.createElement("small"), b = document.createElement("button");
     t.textContent = cday(c.when); s.textContent = `${many(c.with, "canción", "canciones")} con hot cues` + (i ? "" : ". La más antigua: tus hot cues antes de usar esta función"); t.append(s); b.textContent = "Volver a estos"; b.onclick = ctry(() => crestore(c)); li.append(t, b); return li;
   }));
-  crows();
+  crows(); ctabs();
 }
-async function cload() { try { clibrary(await capi(), !clib); await cpoll(); } catch (e) { cfail(e); } }
+async function cload() { try { await csload(); clibrary(await capi(), !clib); await cpoll(); } catch (e) { cfail(e); } }
 const copenFile = ctry(async f => {
-  view("cues"); if (cpend && !confirm("Hay canciones en marcha. Si abres otro archivo se cancelan las pendientes. ¿Continuar?")) return;
+  if (cext()) ctab = "all"; view("cues"); if (cpend && !confirm("Hay canciones en marcha. Si abres otro archivo se cancelan las pendientes. ¿Continuar?")) return;
   $("copen").disabled = true; $("copen").textContent = "Abriendo…"; hush();
-  try { const d = new FormData(); d.append("file", f); clibrary(await capi("/open", d), true); await cpoll(); } finally { $("copen").disabled = false; $("copen").textContent = clib?.loaded ? "Abrir otro archivo" : "Abrir el archivo de rekordbox"; }
+  try { const d = new FormData(); d.append("file", f); clibrary(await capi("/open", d), true); await csload(); await cpoll(); } finally { $("copen").disabled = false; $("copen").textContent = clib?.loaded ? "Abrir otro archivo" : "Abrir el archivo de rekordbox"; }
 });
 $("copen").onclick = () => $("xml").click();
 $("xml").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) copenFile(f); };
@@ -632,14 +744,10 @@ function crow(t) {
   li.dataset.i = t.i; li.append(c, n, st); if (s?.state !== "done") return li;
   if (s.note) { const w = document.createElement("span"); w.className = "warn"; w.textContent = s.note; li.append(w); }
   const box = document.createElement("div"); box.className = "pads";
-  clib.pads.forEach((p, k) => {
-    const q = s.cues.find(x => x.key === p.key), d = document.createElement("div"), pad = "ABCDEFGH"[k]; d.className = "pad";
-    if (!q) { d.classList.add("none"); d.textContent = pad; box.append(d); return; }
-    const off = s.off.includes(q.key), g = document.createElement("button"), x = document.createElement("button"), b = document.createElement("b"), v = document.createElement("span"), h = document.createElement("time"), id = `${t.i}-${q.key}`;
-    d.style.setProperty("--pad", `rgb(${q.color})`); d.classList.toggle("off", off); g.className = "go"; b.textContent = pad; v.textContent = q.name; h.textContent = mmss(q.time); g.append(b, v, h); g.title = "Escuchar desde aquí"; g.setAttribute("aria-pressed", cplaying === id); g.onclick = ctry(() => chearAt(t.i, q, id));
-    x.className = "x"; x.textContent = off ? "↺" : "✕"; x.title = off ? "Volver a ponerlo" : "Quitar este punto"; x.setAttribute("aria-label", `${x.title}: ${q.name}`); x.onclick = ctry(async () => cmerge(await capi("/toggle", { i: t.i, key: q.key, on: off })));
-    d.append(g, x); box.append(d);
-  });
+  box.append(...padBox(s.cues, (d, g, q) => {
+    const off = s.off.includes(q.key), x = document.createElement("button"), id = `${t.i}-${q.key}`; d.classList.toggle("off", off); g.dataset.id = id; g.setAttribute("aria-pressed", cplaying === id); g.onclick = ctry(() => chearAt(`/api/cues/audio/${t.i}`, q.time, id));
+    x.className = "x"; x.textContent = off ? "↺" : "✕"; x.title = off ? "Volver a ponerlo" : "Quitar este punto"; x.setAttribute("aria-label", `${x.title}: ${q.name}`); x.onclick = ctry(async () => cmerge(await capi("/toggle", { i: t.i, key: q.key, on: off }))); d.append(x);
+  }));
   li.append(box); return li;
 }
 function crows() {
@@ -649,7 +757,7 @@ function ctotals() {
   if (!clib?.loaded) return; const l = cfilter().filter(t => !t.problem), on = l.filter(t => cpicked.has(t.i)).length, todo = [...cpicked].filter(i => !["queued", "running", "done"].includes(cstate.get(i)?.state)).length, ready = [...cpicked].filter(i => cstate.get(i)?.state === "done").length;
   $("call").checked = l.length > 0 && on === l.length; $("call").indeterminate = on > 0 && on < l.length; $("call").disabled = !l.length; $("calltext").textContent = l.length ? `Marcar las ${l.length.toLocaleString("es-ES")} de esta vista` : "No hay canciones que se puedan marcar aquí";
   $("ccount").textContent = cpicked.size ? `${many(cpicked.size, "marcada", "marcadas")}` : ""; $("cstart").disabled = !todo; $("cstart").textContent = todo ? `Buscar hot cues en ${many(todo, "canción", "canciones")}` : "Buscar hot cues"; $("cstart").classList.toggle("primary", todo > 0 || !ready);
-  $("csend").hidden = ![...cstate.values()].some(s => s.state === "done"); $("csave").disabled = !ready; $("csave").textContent = ready ? `Crear el archivo para rekordbox (${many(ready, "canción", "canciones")})` : "Marca arriba alguna canción lista";
+  $("csend").hidden = ctab === "mine" || ![...cstate.values()].some(s => s.state === "done"); $("csave").disabled = !ready; $("csave").textContent = ready ? `Crear el archivo para rekordbox (${many(ready, "canción", "canciones")})` : "Marca arriba alguna canción lista";
   const all = [...cstate.values()], work = all.filter(s => ["queued", "running"].includes(s.state)); $("cstop").hidden = !work.some(s => s.state === "queued"); $("cbar").hidden = !work.length;
   if (work.length) {
     const set = all.filter(s => s.batch), got = set.reduce((v, s) => v + (["queued", "running"].includes(s.state) ? s.progress : 1), 0), el = cbegan ? (Date.now() - cbegan) / 1000 : 0; $("cbar").value = got / Math.max(1, set.length);
@@ -671,13 +779,14 @@ async function cpoll() {
 $("cstart").onclick = ctry(async () => { if (!cpend) cbegan = Date.now(); await capi("/start", { ids: [...cpicked] }); await cpoll(); });
 $("cstop").onclick = ctry(async () => { await capi("/cancel", {}); await cpoll(); });
 function hush() { chear.pause(); cplaying = ""; document.querySelectorAll(".pad .go[aria-pressed=true]").forEach(b => b.setAttribute("aria-pressed", false)); }
-async function chearAt(i, q, id) {
-  const again = cplaying === id; hush(); if (again) return; const url = `/api/cues/audio/${i}`;
-  if (!chear.src.endsWith(url)) chear.src = url; cplaying = id; document.querySelectorAll(`[data-i="${i}"] .go`).forEach((b, k) => { if (b.querySelector("span").textContent === q.name && b.querySelector("time").textContent === mmss(q.time)) b.setAttribute("aria-pressed", true); });
-  chear.currentTime = q.time; try { await chear.play(); } catch (e) { if (e.name === "AbortError") return; hush(); throw new Error("Este formato no se puede escuchar aquí, pero sus hot cues funcionan igual en rekordbox."); }
+async function chearAt(url, at, id) {
+  const again = cplaying === id; hush(); if (again) return;
+  if (!chear.src.endsWith(url)) chear.src = url; cplaying = id; document.querySelectorAll(".pad .go[data-id]").forEach(b => { if (b.dataset.id === id) b.setAttribute("aria-pressed", true); });
+  chear.currentTime = at; try { await chear.play(); } catch (e) { if (e.name === "AbortError") return; hush(); throw new Error("Este formato no se puede escuchar aquí, pero sus hot cues funcionan igual en rekordbox."); }
 }
 chear.onended = hush;
-function cfinish(r, title, note) {
+function cfinish(r, title, note, fresh = false) {
+  document.querySelectorAll("#cdone [data-new]").forEach(e => e.hidden = !fresh); document.querySelectorAll("#cdone [data-old]").forEach(e => e.hidden = fresh);
   $("cdonetitle").textContent = title; $("cdonenote").textContent = note || ""; $("cdonenote").hidden = !note; $("cpath").textContent = r.path; $("cplay").textContent = r.playlist; $("cdone").hidden = false; $("cdone").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 $("csave").onclick = ctry(async () => {
@@ -755,7 +864,7 @@ function meter() { // nivel de lo que suena, como los vúmetros de la mesa
 }
 (function frame(ms = 0) {
   const dt = Math.min(.1, (ms - last) / 1000); last = ms;
-  if (song && place === "song") {
+  if (song && !$("work").hidden) {
     meter();
     // el reloj del audio avanza a saltos: se suaviza y se descuenta lo que tarda en sonar
     const goal = player.playing ? Math.max(0, player.now() - Math.min(.3, player.ctx.outputLatency || 0)) : player.now(), was = vis;
@@ -770,8 +879,12 @@ function meter() { // nivel de lo que suena, como los vúmetros de la mesa
   requestAnimationFrame(frame);
 })();
 guard(async () => {
-  const sys = await fetch("/api/system").then(r => r.json()); setQuality(localStorage.quality || (sys.gpu ? "high" : "fast"));
+  const [sys, first] = await Promise.all(["/api/system", "/api/settings"].map(u => fetch(u).then(r => r.json()))); gpu = !!sys.gpu; applyPrefs(first);
+  if (localStorage.batch) { // lo que se había elegido en versiones anteriores pasa a los ajustes
+    const o = JSON.parse(localStorage.batch), old = { fmt: o.b_fmt }; for (const k of ["intro_style", "outro_style"]) old[k] = o["b_" + k]; for (const k of ["intro_bars", "outro_bars", "mix_bars"]) old[k] = +o["b_" + k];
+    localStorage.removeItem("batch"); await savePrefs(old).catch(() => { });
+  }
   $("speed").textContent = sys.gpu ? `Se usa tu tarjeta ${sys.gpu}.` : "Este ordenador no tiene una tarjeta NVIDIA compatible: usa la rápida. Las otras pueden tardar media hora o más por canción.";
 })();
 view("song");
-guard(async () => { const l = await list(); const p = l.find(x => x.id === localStorage.last); if (p) await show(await api("/" + p.id)); })();
+guard(async () => { fetch("/api/batch").then(r => r.json()).then(b => $("outpath").textContent = b.folder); const l = await list(); const p = l.find(x => x.id === localStorage.last); if (p) await show(await api("/" + p.id)); })();

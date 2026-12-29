@@ -16,6 +16,7 @@
     <button id="many"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h11M4 12h11M4 18h7M18 9v8.5M18 9l3-1M18 17.5a2 2 0 1 1-4 0 2 2 0 0 1 4 0"/></svg><span>Varias canciones</span><b class="badge" hidden></b></button>
     <button id="hot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg><span>Hot cues</span><b class="badge" hidden></b></button>
     <button id="lib"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5h6l2 2h10v12H3zM3 11h18"/></svg><span>Mis canciones</span><b class="badge" hidden></b></button>
+    <button id="goout" title="Abre la carpeta de Música donde se guarda lo que descargas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M4 19h16"/></svg><span>Mis descargas</span></button>
     <button id="cfg"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5"/></svg><span>Ajustes</span><b class="badge" hidden></b></button>
   </nav>
   <label class="recent">Canción abierta<select id="songs" aria-label="Cambiar de canción"></select></label>
@@ -43,6 +44,36 @@
 
   <section id="settings" hidden>
     <div class="title"><h2>Ajustes</h2></div>
+    <div class="panel need" id="prefs">
+      <div class="head"><h3>Mis extended</h3><span id="prefsok" role="status"></span></div>
+      <p>Así se crea cada extended nueva, tanto suelta como en Varias canciones. En cada canción puedes cambiar lo que quieras sin que esto varíe.</p>
+      <div class="cols three">
+        <fieldset>
+          <legend>Intro</legend>
+          <label>Estilo <select data-pref="intro_style"></select></label>
+          <label>Compases <select data-pref="intro_bars"><option>4</option><option>8</option><option>16</option><option>32</option></select></label>
+          <label>Bucle de <select data-pref="inst_len"><option value="0">Automático</option><option value="2">2 compases</option><option value="4">4 compases</option><option value="8">8 compases</option><option value="16">16 compases</option></select></label>
+        </fieldset>
+        <fieldset>
+          <legend>Outro</legend>
+          <label>Estilo <select data-pref="outro_style"></select></label>
+          <label>Compases <select data-pref="outro_bars"><option>4</option><option>8</option><option>16</option><option>32</option></select></label>
+          <label>Frase de voz <select data-pref="voice_len"><option value="0">Automática</option><option value="4">4 compases</option><option value="8">8 compases</option><option value="16">16 compases</option></select></label>
+        </fieldset>
+        <fieldset>
+          <legend>Mezcla y archivo</legend>
+          <label>Transición <select data-pref="mix_bars"></select></label>
+          <label>Calidad <select data-pref="quality"><option value="">Automática</option><option value="fast">Rápida</option><option value="high">Alta</option><option value="max">Máxima (la más lenta)</option></select></label>
+          <label>Formato <select data-pref="fmt"><option value="mp3">MP3 320 kbps</option><option value="flac">FLAC</option><option value="wav24">WAV</option></select></label>
+        </fieldset>
+      </div>
+      <div class="actions"><button id="prefsreset" class="quiet">Volver a los de fábrica</button></div>
+    </div>
+    <div class="panel need">
+      <h3>Dónde se guarda</h3>
+      <p>Lo que descargas va a tu carpeta de Música: las extended a <b>Extended</b> y las pistas a <b>Pistas separadas</b>, con una carpeta por canción. El programa no se queda otra copia.</p>
+      <div class="actions"><button data-folder="">Abrir la carpeta</button><code id="outpath"></code></div>
+    </div>
     <div class="panel need">
       <h3>Actualizaciones</h3>
       <p>Versión <span id="ver"></span>. El programa busca una nueva cada vez que se abre y la instala solo. Escribe el repositorio público de GitHub donde está.</p>
@@ -54,11 +85,22 @@
   <section id="cues" hidden>
     <div class="title">
       <h2>Hot cues para rekordbox</h2>
-      <p>Busca hasta 8 puntos para mezclar en cada canción, uno por pad de la controladora, y los prepara para importarlos. Tus canciones no se modifican.</p>
+      <p>El programa marca hasta 8 puntos en cada canción, uno por pad de la controladora. Aquí los pasas a rekordbox. Tus canciones no se modifican.</p>
     </div>
+    <div class="group tabs" role="group" aria-label="De dónde son las canciones"><button id="cmine" aria-pressed="true">Canciones del programa</button><button id="ccol" aria-pressed="false">Toda mi colección de rekordbox</button></div>
     <p id="cerror" role="alert" hidden></p>
-    <div class="panel need">
-      <h3>1. Abre tu colección</h3>
+    <div class="panel need" id="cprog">
+      <h3>1. Elige dónde los quieres</h3>
+      <div class="radios" role="radiogroup" aria-label="En qué archivos van los hot cues">
+        <label class="check"><input type="radio" name="cver" value="1" checked> En las versiones extended</label>
+        <label class="check"><input type="radio" name="cver" value="0"> En las canciones originales que ya tengo en rekordbox</label>
+      </div>
+      <label class="check" id="csalll"><input type="checkbox" id="csall"> Marcar todas</label>
+      <ul id="csongs"></ul>
+      <p id="csempty" hidden>Todavía no hay canciones con hot cues. Se marcan solos al crear una extended o separar las pistas, en Estudio o en Varias canciones.</p>
+    </div>
+    <div class="panel need" id="copenbox">
+      <h3 id="copentitle">1. Abre tu colección</h3>
       <p>En rekordbox: menú <b>Archivo</b>, <b>Biblioteca</b>, <b>Exportar colección en formato xml</b> (Export Collection in xml format). En algunas versiones está directamente en Archivo. Guárdalo y ábrelo aquí. Se guarda una copia intacta, para poder volver a tus hot cues de ahora.</p>
       <div class="actions"><button id="copen" class="primary">Abrir el archivo de rekordbox</button><button id="clast" hidden></button><span id="cinfo" role="status"></span></div>
     </div>
@@ -84,17 +126,29 @@
       </div>
       <div class="actions"><button id="csave" class="primary">Crear el archivo para rekordbox</button></div>
     </div>
+    <div class="panel need" id="cexp">
+      <h3 id="cexptitle">2. Expórtalos</h3>
+      <p id="cexpnote"></p>
+      <div class="radios" id="ckeep2" role="radiogroup" aria-label="Qué hacer con los hot cues que ya tienes">
+        <label class="check"><input type="radio" name="ckeepm" value="0" checked> Cambiar los que tengo por los nuevos</label>
+        <label class="check"><input type="radio" name="ckeepm" value="1"> Conservar los míos y añadir solo en los pads libres</label>
+      </div>
+      <div class="actions"><button id="cgo" class="primary">Exportar a rekordbox</button></div>
+    </div>
     <div class="panel need" id="cdone" hidden>
       <h3 id="cdonetitle"></h3>
       <p id="cdonenote" hidden></p>
       <ol class="howto">
         <li>Haz antes una copia completa: en rekordbox, <b>Archivo</b>, <b>Biblioteca</b>, <b>Copia de seguridad de la biblioteca</b> (Backup Library). Si pregunta por los archivos de música, responde que no.</li>
         <li>Solo la primera vez: abre <b>Preferencias</b> (la rueda dentada). En <b>Avanzado</b>, <b>Base de datos</b>, apartado <b>rekordbox xml</b>, elige este archivo como <b>Biblioteca importada</b> (Imported Library):<span class="path"><code id="cpath"></code><button id="ccopy">Copiar la ruta</button></span>En <b>Vista</b>, <b>Diseño</b>, marca <b>rekordbox xml</b>.</li>
+        <li data-new>Antes de importar: en <b>Preferencias</b>, <b>Análisis</b>, desactiva el <b>análisis automático</b> (Auto Analysis). Si está activado, rekordbox puede cambiar la cuadrícula que lleva la extended por otra calculada por él. Cuando termines puedes volver a activarlo.</li>
         <li>En el árbol de la izquierda abre <b>rekordbox xml</b> y pulsa su botón de actualizar. Dentro de <b>Listas de reproducción</b> está <b id="cplay"></b>.</li>
         <li>Pulsa esa lista, haz clic en una canción de la derecha y pulsa <b>Ctrl + A</b> para marcarlas todas. Clic derecho y <b>Importar a la colección</b> (Import To Collection). Cuando pregunte si quieres sustituir la información, responde que sí.</li>
-        <li>Si tenías la canción cargada en un deck, vuelve a cargarla para ver los cambios.</li>
+        <li data-old>Si tenías la canción cargada en un deck, vuelve a cargarla para ver los cambios.</li>
+        <li>Compruébalo con una canción: cárgala en un deck, pon los pads de la controladora en modo <b>Hot Cue</b> y pulsa el 1. Los pads 1 a 8 son las letras A a H.</li>
       </ol>
-      <p class="hint">No uses «Importar lista de reproducción»: crea la lista, pero no cambia los hot cues de las canciones que ya tienes.</p>
+      <p class="hint" data-old>No uses «Importar lista de reproducción»: crea la lista, pero no cambia los hot cues de las canciones que ya tienes.</p>
+      <p class="hint" data-new>No muevas ni cambies de nombre las extended después de importarlas: rekordbox las busca en su carpeta.</p>
       <div class="actions"><button id="cfolder">Abrir la carpeta</button></div>
     </div>
     <div class="panel need" id="ccopies" hidden>
@@ -108,36 +162,26 @@
   <section id="batch" hidden>
     <div class="title">
       <h2>Varias canciones</h2>
-      <p>Elige qué quieres, añade las canciones y déjalo trabajando. Cada una se guarda sola al terminar.</p>
+      <p>Añade las canciones, revisa el BPM y la cuadrícula de cada una y créalas todas de una vez.</p>
     </div>
     <div class="panel" id="bopts">
-      <div class="cols three">
-        <fieldset>
-          <legend>Qué hacer</legend>
+      <div class="split">
+        <div class="actions">
           <label class="check"><input type="checkbox" id="b_extended" checked> Crear extended</label>
-          <label class="check"><input type="checkbox" id="b_stems"> Separar pistas y guardarlas</label>
-          <label>Calidad <select data-quality><option value="fast">Rápida</option><option value="high">Alta</option><option value="max">Máxima (la más lenta)</option></select></label>
-          <label>Formato <select id="b_fmt"><option value="wav24">WAV</option><option value="flac">FLAC</option><option value="mp3">MP3 320 kbps</option></select></label>
-        </fieldset>
-        <fieldset id="b_in">
-          <legend>Intro</legend>
-          <label>Estilo <select id="b_intro_style"></select></label>
-          <label>Compases <select id="b_intro_bars"><option>4</option><option>8</option><option selected>16</option><option>32</option></select></label>
-          <label>Transición <select id="b_mix_bars"><option value="2">Corta: 2 compases</option><option value="4" selected>Suave: 4 compases</option><option value="8">Larga: 8 compases</option><option value="0">Corte directo</option></select></label>
-        </fieldset>
-        <fieldset id="b_out">
-          <legend>Outro</legend>
-          <label>Estilo <select id="b_outro_style"></select></label>
-          <label>Compases <select id="b_outro_bars"><option>4</option><option>8</option><option selected>16</option><option>32</option></select></label>
-        </fieldset>
+          <label class="check"><input type="checkbox" id="b_stems"> Separar pistas</label>
+          <label class="check"><input type="checkbox" id="b_cues" checked> Marcar hot cues</label>
+        </div>
+        <button id="badd" class="primary">Añadir canciones</button>
       </div>
-      <label class="check"><input type="checkbox" id="b_keep"> Guardarlas también en la aplicación para retocarlas (unos 40 MB por canción si es MP3, más si es WAV o FLAC)</label>
-      <div class="actions"><button id="badd" class="primary">Añadir canciones</button><button id="bfolder">Abrir la carpeta de resultados</button></div>
-      <p class="hint" id="bwhere"></p>
+      <p class="hint"><span id="bprefs"></span> <button id="bgoprefs" class="link">Cambiar mis ajustes</button></p>
+      <div class="actions">
+        <label class="check"><input type="checkbox" id="b_review" checked> Esperar a que las revise antes de crear</label>
+        <label class="check"><input type="checkbox" id="b_keep"> Guardarlas también en Mis canciones</label>
+      </div>
     </div>
     <p id="berror" role="alert" hidden></p>
-    <div id="bbox" hidden>
-      <div class="head"><h3 id="bcount" role="status"></h3><span class="actions"><button id="bcancel" class="quiet">Cancelar las pendientes</button><button id="bclear" class="quiet">Limpiar la lista</button></span></div>
+    <div class="panel" id="bbox" hidden>
+      <div class="head"><h3 id="bcount" role="status"></h3><span class="actions"><button id="bcancel" class="quiet">Cancelar las pendientes</button><button id="bclear" class="quiet">Quitar las terminadas</button><button data-folder="">Abrir la carpeta</button><button id="bstart" class="primary"></button></span></div>
       <progress id="btotal" max="1" value="0" aria-label="Progreso total"></progress>
       <ul id="blist"></ul>
     </div>
@@ -153,6 +197,7 @@
   </section>
 
   <section id="work" hidden>
+    <div id="bnav" class="actions" hidden><button id="bprev">Anterior</button><span id="bpos"></span><button id="bnext">Siguiente</button></div>
     <div class="title split">
       <div><h2 id="name"></h2><p id="facts"></p></div>
       <div class="actions"><span id="savednote"></span><button id="keep">Guardar</button><button id="remove" class="quiet">Eliminar</button></div>
@@ -229,9 +274,11 @@
         <div class="actions">
           <button id="render" class="primary">Crear extended</button>
           <button id="auto" class="quiet">Volver a la propuesta automática</button>
-          <label id="fmtxl" hidden>Formato <select id="fmtx"><option value="wav24">WAV</option><option value="flac">FLAC</option><option value="mp3">MP3 320 kbps</option></select></label>
-          <a id="dlext" class="btn" hidden>Descargar extended</a>
+          <label id="fmtxl" hidden>Formato <select id="fmtx"><option value="mp3">MP3 320 kbps</option><option value="flac">FLAC</option><option value="wav24">WAV</option></select></label>
+          <button id="dlext" data-save="extended" hidden>Descargar extended</button>
         </div>
+        <div class="actions"><button id="always" class="quiet">Usar siempre estas opciones</button><button data-folder="extended" class="quiet">Abrir la carpeta Extended</button></div>
+        <p class="where" id="wherex" role="status" hidden></p>
         </div>
       </section>
 
@@ -243,13 +290,21 @@
         </div>
         <div id="stemready">
         <div class="head"><h3>Pistas separadas</h3>
-          <label>Formato <select id="fmt"><option value="wav24">WAV</option><option value="flac">FLAC</option><option value="mp3">MP3 320 kbps</option></select></label>
+          <label>Formato <select id="fmt"><option value="mp3">MP3 320 kbps</option><option value="flac">FLAC</option><option value="wav24">WAV</option></select></label>
         </div>
         <p class="hint"><b>Oír sola</b> reproduce solo esa pista y <b>Quitar</b> la silencia. El volumen es para escuchar aquí: los archivos se descargan siempre completos y a su nivel original.</p>
         <ul id="stemlist"></ul>
-        <div class="actions"><button id="allstems">Oír todas</button><a id="dlall" class="btn">Descargar todas (ZIP)</a>
+        <div class="actions"><button id="allstems">Oír todas</button><button id="dlall" data-save="all">Descargar todas</button><button data-folder="stems" class="quiet">Abrir la carpeta</button>
           <button id="again" class="quiet">Separar otra vez en calidad máxima</button></div>
+        <p class="where" id="wheres" role="status" hidden></p>
         </div>
+      </section>
+
+      <section class="panel need" id="hotbox">
+        <div class="head"><h3 id="hottitle">Hot cues</h3><span class="actions"><button id="hotauto" class="quiet">Volver a los automáticos</button><button id="hotsend">Exportar a rekordbox</button></span></div>
+        <div class="pads" id="hotpads"></div>
+        <p class="hint" id="hothint"></p>
+        <div class="actions" id="hotneed"><button id="hotfind">Marcar hot cues</button></div>
       </section>
     </div>
   </section>
