@@ -212,7 +212,15 @@ def _sections(beats, env):
         own = beats[(beats >= t0) & (beats <= t1)]
         sure = len(own) >= 64 and (_residual(own, p, ph) < 0.035).mean() >= 0.95
         if not _steady(env, *_refine(env, p, ph, t0, end), t0, end, 5.0, 0, share=0.65 if sure else 0.8):
-            return None
+            if end - t0 < 30:       # con poco trozo, un tempo que flota también parecería fijo
+                return None
+            # Si la red va y viene, su tempo sale un poco torcido: se busca otra vez solo en los golpes
+            p = _search(env, p * 0.985, p * 1.015, t0, end)
+            ph = float(_resultant(own, np.array([p]))[1][0] / (2 * np.pi) * p)
+            p, ph = _refine(env, p, ph, t0, end)
+            if not _steady(env, p, ph, t0, end, 5.0, 4, share=0.95):
+                return None
+            segs[i][2:4] = p, ph
     return segs
 
 
@@ -470,7 +478,8 @@ def analyse(x, sr):
             if not new or sum(s[1] - s[0] for s in new) <= sum(s[1] - s[0] for s in segs):
                 break
             beats, downs, segs = nb, nd, new
-        if segs and sum(s[1] - s[0] for s in segs) < 0.55 * (beats[-1] - beats[0]):
+        # lo que un tramo explica al prolongarlo también cuenta, aunque la red se perdiera ahí
+        if segs and sum(s[1] - s[0] for s in segs) < 0.55 * (beats[-1] - beats[0]) and _gaps(segs, env, dur):
             segs = None
         if segs is None and (_residual(beats, period, phase) < 0.035).mean() >= 0.82:
             segs = [[0.0, dur, period, phase, len(beats)]]
@@ -490,14 +499,30 @@ def analyse(x, sr):
                     ph += p
                 p *= 2
             s[2], s[3] = _refine(env, p, ph, t0, t1)
+        k = 0
+        while k < len(segs) - 1:        # el mismo tempo leído al doble en un trozo no es un cambio de beat
+            a, b = segs[k], segs[k + 1]
+            at = b[3] + round((b[0] - b[3]) / b[2]) * b[2]      # tiempo de b más cercano a la unión
+            if abs(b[2] / a[2] - 1) < 0.004 and _residual(at, a[2], a[3]) < 0.04:
+                long = max(a, b, key=lambda s: s[1] - s[0])
+                segs[k:k + 2] = [[a[0], b[1], *_refine(env, long[2], long[3], a[0], b[1]), a[4] + b[4]]]
+            else:
+                k += 1
         soft = _smooth(env, 6)
         # Límites y tempos se afinan por turnos: cada uno mejora al otro
         spans = [(max(a[0], a[1] - 12, (a[0] + a[1]) / 2), min(b[1], b[0] + 8, (b[0] + b[1]) / 2))
                  for a, b in zip(segs, segs[1:])]
         for _ in range(4 if spans else 0):
             moved = 0.0
-            for a, b, (lo, hi) in zip(segs, segs[1:], spans):
-                t = _split(soft, a[2:4], b[2:4], lo, hi)
+            for n, (a, b) in enumerate(zip(segs, segs[1:])):
+                for _ in range(4):
+                    lo, hi = max(spans[n][0], a[0] + 4 * a[2]), min(spans[n][1], b[1] - 4 * b[2])
+                    t = _split(soft, a[2:4], b[2:4], lo, hi)
+                    # pegado al borde de la búsqueda: el cambio puede estar más allá
+                    wide = max(a[0], lo - 10) if t < lo + 1.5 else lo, min(b[1], hi + 10) if t > hi - 1.5 else hi
+                    if wide == (lo, hi):
+                        break
+                    spans[n] = wide
                 moved = max(moved, abs(t - b[0]))
                 a[1] = b[0] = t
             for s in segs:
@@ -525,6 +550,12 @@ def analyse(x, sr):
     marks, bar_conf = _bars(grid, downs, borders)
     if (bar_conf < 0.8 or len(marks) > 2) and not borders and len(downs):
         marks, bar_conf = _check_bars(grid, downs, marks, bar_conf, mono, sr)
+    if bar_conf < 0.8 and segs:
+        # Segunda lectura con la canción algo más rápida y aguda: si es más decidida, vale la suya
+        _, again = _track(soxr.resample(mono, sr, sr * 0.94), sr)
+        m2, c2 = _bars(grid, again / 0.94, borders)
+        if c2 >= 0.8 and len(m2) <= len(marks):
+            marks, bar_conf = m2, c2
     return {
         "bpm": bpm,
         "constant": bool(segs) and len(segs) == 1,

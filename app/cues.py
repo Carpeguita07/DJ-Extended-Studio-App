@@ -113,8 +113,7 @@ def find(stems, mix, sr, grid):
     lv = {k: _rms_db(stems[k], sr, edges) for k in ("vocals", "drums", "bass", "instrumental")}
     lv["mix"] = _rms_db(mix, sr, edges)
     ref = {k: float(np.percentile(v, 75)) for k, v in lv.items()}
-    v = _steps(stems["vocals"], sr, edges, 16)
-    voc = _vocal_mask(lv) & ((v > np.percentile(v, 85) - 14).mean(1) > 0.35)    # alguien canta, no un coro suelto ni un eco
+    voc = _vocal_mask(lv, _steps(stems["vocals"], sr, edges, 16))
     drums = lv["drums"] > max(ref["drums"] - 11, lv["mix"].max() - 40)
     sounding = np.flatnonzero(lv["mix"] > ref["mix"] - 30)
     entry = int(sounding[0]) if len(sounding) else 0

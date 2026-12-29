@@ -22,7 +22,7 @@ from . import analysis, audioio, batch, cues, separation
 
 COPIES = batch.OUT / "Copias de rekordbox"
 RESULT = batch.OUT / "Hot cues para rekordbox.xml"
-MINE = "Extended Studio"
+MINE = ("DJ Studio Extended", "Extended Studio")        # el nombre de ahora y el de antes
 PAD = {k: n for n, (k, _, _) in enumerate(cues.PADS)}
 ACTIVE = ("queued", "running")
 
@@ -63,7 +63,7 @@ def parse(data: bytes):
     if root.tag != "DJ_PLAYLISTS" or not tracks:
         raise ValueError("Este archivo no es una colección de rekordbox. Expórtala desde rekordbox: Archivo, Exportar colección en formato xml.")
     product = root.find("PRODUCT")
-    if product is not None and product.get("Name") == MINE:
+    if product is not None and product.get("Name") in MINE:
         raise ValueError("Este es el archivo que crea este programa para rekordbox. Aquí hace falta el que exporta rekordbox.")
     if not any(t.find("TEMPO") is not None for t in tracks):
         raise ValueError("La exportación no incluye la cuadrícula de ritmo y al importarla se perdería. En rekordbox abre Preferencias, "
@@ -386,7 +386,7 @@ def _merge(el, new, keep):
 
 def _write(tracks, title):
     root = ET.Element("DJ_PLAYLISTS", {"Version": "1.0.0"})
-    ET.SubElement(root, "PRODUCT", {"Name": MINE, "Version": "1.0.0", "Company": ""})
+    ET.SubElement(root, "PRODUCT", {"Name": MINE[0], "Version": "1.0.0", "Company": ""})
     col = ET.SubElement(root, "COLLECTION", {"Entries": str(len(tracks))})
     top = ET.SubElement(ET.SubElement(root, "PLAYLISTS"), "NODE", {"Type": "0", "Name": "ROOT", "Count": "1"})
     node = ET.SubElement(top, "NODE", {"Name": title, "Type": "1", "KeyType": "0", "Entries": str(len(tracks))})

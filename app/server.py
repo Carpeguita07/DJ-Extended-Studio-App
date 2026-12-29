@@ -13,6 +13,7 @@ import uuid
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from functools import partial
 from itertools import count
 from pathlib import Path
 from urllib.parse import urlparse
@@ -31,12 +32,16 @@ STEMS = {"vocals": "Voz", "instrumental": "Instrumental", "drums": "Batería", "
 
 # De cada canción solo hace falta guardar el original y estas tres pistas: lo demás se recalcula al abrirla.
 CORE = ("vocals", "drums", "bass")
+SMALL = {"vocals": "Voz.mp3", "drums": "Batería.mp3", "bass": "Bajo.mp3"}      # así quedan si la canción ya venía comprimida
 DERIVED = ("mix.flac", "instrumental.flac", "other.flac", "extended.flac", "extended.wav")
 
 
 @asynccontextmanager
 async def lifespan(_):
     sweep()
+    for m in projects():        # las guardadas con versiones anteriores también se pasan a MP3
+        if m["saved"] and m["separated"]:
+            tidy.submit(partial(shrink, m["id"]))
     yield
     sweep()
 
@@ -68,6 +73,8 @@ class Worker:
 worker = Worker()                # análisis y separación
 montage = ThreadPoolExecutor(1)  # montaje de la extended: no usa la GPU, puede ir a la vez
 packing = ThreadPoolExecutor(2)  # archivos para descargar
+tidy = Worker()                  # pasa a MP3 las pistas de lo guardado, sin estorbar
+tidying = {"pid": None, "stop": set()}
 jobs: dict[str, dict] = {}
 lock = threading.RLock()
 _cache: dict = {}
@@ -120,7 +127,60 @@ def update(pid, **kw):
 def source(pid):
     f = folder(pid)
     dec = f / "decoded.wav"
-    return audioio.read(dec if dec.exists() else f / load(pid)["file"])
+    return audioio.read(dec if dec.exists() else audioio.to_native(f / load(pid)["file"], f))
+
+
+def compact(f):
+    """¿Están ya en MP3 las pistas de esta carpeta?"""
+    return all((f / n).exists() for n in SMALL.values())
+
+
+def leftovers(f):
+    """Lo que sobra en la carpeta de una canción guardada, porque se puede rehacer."""
+    out = [f / n for n in DERIVED if (f / n).exists()]
+    for g in ("*.parte", "listo_*", "tmp_*", "decoded.wav"):
+        out += f.glob(g)
+    if compact(f):
+        out += [f / f"{k}.flac" for k in CORE if (f / f"{k}.flac").exists()]
+    return out
+
+
+def shrink(pid):
+    """Pasa a MP3 las pistas de una canción guardada que ya venía comprimida: ocupan la mitad y no se nota.
+
+    Las FLAC se quedan hasta cerrar, para que lo que se descargue ahora salga de ellas.
+    """
+    f, src = DATA / pid, [DATA / pid / f"{k}.flac" for k in CORE]
+    stamp = lambda: [p.stat().st_mtime_ns if p.exists() else 0 for p in src]
+    parts = [f / f"{k}_mp3.parte" for k in CORE]
+
+    def report(_):
+        if pid in tidying["stop"]:
+            raise InterruptedError
+
+    with lock:
+        try:
+            meta = load(pid)
+        except (HTTPException, OSError, ValueError):
+            return
+        if pid in tidying["stop"] or not (meta["saved"] and meta.get("lossy") and meta["separated"]) \
+                or meta["sr"] not in audioio.MP3_RATES or compact(f) or not all(stamp()):
+            return
+        tidying["pid"], before = pid, stamp()
+    try:
+        for k, p, q in zip(CORE, src, parts):
+            x, sr = audioio.read_internal(p)
+            audioio.write_small(q, x, sr, f"{meta['name']} ({STEMS[k]})", report)
+        with lock:
+            if stamp() == before and all(q.exists() for q in parts):      # si se han vuelto a separar, estas ya no valen
+                for k, q in zip(CORE, parts):
+                    q.replace(f / SMALL[k])
+    except InterruptedError:
+        pass
+    finally:
+        for q in parts:
+            q.unlink(missing_ok=True)
+        tidying["pid"] = None
 
 
 def material(pid):
@@ -129,7 +189,8 @@ def material(pid):
         if _cache.get("pid") != pid:
             _cache.clear()
             x, sr = source(pid)
-            st = {k: audioio.read_internal(folder(pid) / f"{k}.flac")[0] for k in CORE}
+            f = folder(pid)
+            st = {k: audioio.read_internal(p if (p := f / f"{k}.flac").exists() else f / SMALL[k], len(x))[0] for k in CORE}
             st["instrumental"] = x - st["vocals"]
             st["other"] = st["instrumental"] - st["drums"] - st["bass"]
             _cache.update(pid=pid, x=x, sr=sr, stems=st)
@@ -139,7 +200,7 @@ def material(pid):
 def ensure(pid, name):
     """Ruta de un archivo de la canción. Si es de los que se pueden recalcular y falta, lo rehace."""
     p = folder(pid) / name
-    if p.exists() or name not in DERIVED:
+    if p.exists() or name not in DERIVED and not (p.stem in CORE and compact(p.parent)):
         return p
     with lock:
         if p.exists():
@@ -183,7 +244,7 @@ def sweep():
             if not keep:
                 shutil.rmtree(d, ignore_errors=True)
                 continue
-            for x in [d / n for n in DERIVED] + list(d.glob("*.parte")) + list(d.glob("listo_*")) + list(d.glob("tmp_*")):
+            for x in leftovers(d):
                 try:
                     shutil.rmtree(x) if x.is_dir() else x.unlink(missing_ok=True)
                 except OSError:
@@ -232,12 +293,16 @@ def busy():
             continue
         if not m.get("saved", True) and not m.get("exported") and m.get("separated"):
             lost.append(m["name"])
-    return {"app": "Extended Studio", "pending": n, "unsaved": len(lost), "names": lost[:5]}
+    return {"app": "DJ Studio Extended", "pending": n, "unsaved": len(lost), "names": lost[:5]}
 
 
 @app.post("/api/close")
 def close():
     """La ventana se va a cerrar: limpia ahora, para que no quede nada ocupando sitio."""
+    for _ in range(100):                # si está terminando de pasar una canción a MP3, unos segundos bastan
+        if not tidying["pid"]:
+            break
+        time.sleep(0.1)
     sweep()
     return {"ok": True}
 
@@ -259,11 +324,27 @@ def repository():
 
 @app.get("/api/space")
 def space():
+    """Canciones del programa con lo que ocupan ahora (`size`) y lo que ocuparán al cerrar (`kept`)."""
     out = []
     for m in projects():
-        size = sum(f.stat().st_size for f in (DATA / m["id"]).iterdir() if f.is_file())
-        out.append({**m, "size": size})
+        d, size, kept = DATA / m["id"], 0, 0
+        spare = set(leftovers(d))
+        for f in d.iterdir():
+            try:
+                n = f.stat().st_size if f.is_file() else 0
+            except OSError:
+                continue
+            size += n
+            kept += n if f not in spare else 0
+        out.append({**m, "size": size, "kept": kept if m["saved"] else 0,
+                    "shrinking": tidying["pid"] == m["id"] and not compact(d)})
     return out
+
+
+@app.post("/api/library/folder")
+def library_folder():
+    os.startfile(DATA)
+    return {"ok": True}
 
 
 @app.get("/api/update")
@@ -275,7 +356,7 @@ def update_check():
             with urllib.request.urlopen(f"{RAW}/{repo}/HEAD/app/version.txt", timeout=6) as r:
                 latest = r.read(40).decode().strip()
             if not re.fullmatch(r"\d+(\.\d+){1,3}", latest):
-                latest, error = None, "Ese repositorio no contiene Extended Studio."
+                latest, error = None, "Ese repositorio no contiene DJ Studio Extended."
         except urllib.error.HTTPError:
             error = "No encuentro el programa en ese repositorio. Comprueba el nombre y que sea público."
         except OSError:
@@ -288,7 +369,7 @@ def update_check():
 def update_repo(body: dict = Body()):
     repo = re.sub(r"^(https?://)?(www\.)?github\.com/|(\.git)?/*$", "", str(body.get("repo", "")).strip())
     if repo and not re.fullmatch(REPO_RE, repo):
-        raise HTTPException(400, "Escríbelo así: usuario/extended-studio")
+        raise HTTPException(400, "Escríbelo así: usuario/repositorio")
     REPO.write_text("Repositorio público de GitHub del que se actualiza el programa:\n" + repo + "\n", "utf-8")
     return update_check()
 
@@ -313,7 +394,8 @@ def projects():
     for p in DATA.glob("*/meta.json"):
         try:
             m = json.loads(p.read_text("utf-8"))
-            out.append({**{k: m.get(k) for k in ("id", "name", "created", "separated")}, "saved": m.get("saved", True)})
+            out.append({**{k: m.get(k) for k in ("id", "name", "created", "separated", "duration", "lossy")}, "saved": m.get("saved", True),
+                        "bpm": (m.get("grid") or {}).get("bpm"), "extended": bool(m.get("extended"))})
         except Exception:
             continue
     return sorted(out, key=lambda m: -m["created"])
@@ -375,17 +457,36 @@ def delete(pid: str):
     f = folder(pid)
     if (jobs.get(pid) or {}).get("state") in ("queued", "running") or batch.owns(pid):
         raise HTTPException(409, "Espera a que termine el proceso en curso")
+    tidying["stop"].add(pid)
+    while tidying["pid"] == pid:
+        time.sleep(0.05)
     with lock:
         if _cache.get("pid") == pid:
             _cache.clear()
-        shutil.rmtree(f)
+        try:
+            shutil.rmtree(f)
+        except OSError:                 # algún archivo está abierto en otro programa: lo demás ya se ha borrado
+            shutil.rmtree(f, ignore_errors=True)
+            if (f / "meta.json").exists():
+                tidying["stop"].discard(pid)
+                raise HTTPException(409, "Un archivo de esta canción está abierto en otro programa. Ciérralo y vuelve a intentarlo.")
     jobs.pop(pid, None)
     return {"ok": True}
 
 
 @app.put("/api/projects/{pid}/saved")
 def set_saved(pid: str, body: dict = Body()):
-    return public(update(pid, saved=bool(body.get("saved"))))
+    meta = update(pid, saved=bool(body.get("saved")))
+    if meta["saved"]:
+        tidy.submit(partial(shrink, pid))
+    return public(meta)
+
+
+@app.post("/api/projects/{pid}/folder")
+def project_folder(pid: str):
+    """Abre en el Explorador la carpeta donde el programa guarda esta canción."""
+    os.startfile(folder(pid))
+    return {"ok": True}
 
 
 @app.put("/api/projects/{pid}/grid")
@@ -402,8 +503,17 @@ def set_grid(pid: str, body: dict = Body()):
          "sections": [{"start": float(q["start"]), "bpm": float(q["bpm"])} for q in body["sections"]]}
     kw = {"grid": g}
     if old["separated"] and body.get("resuggest"):
-        kw["suggest"], kw["params"] = suggestion(pid, g), None
+        kw.update(suggest=suggestion(pid, g), suggest_algo=extend.ALGO, params=None)
     return public(update(pid, **kw))
+
+
+@app.post("/api/projects/{pid}/suggest")
+def suggest_again(pid: str):
+    """Vuelve a elegir las partes, para las canciones que se separaron con una versión anterior."""
+    meta = load(pid)
+    if not meta["separated"]:
+        raise HTTPException(409, "Primero hay que separar las pistas")
+    return public(update(pid, suggest=suggestion(pid, meta["grid"]), suggest_algo=extend.ALGO))
 
 
 @app.post("/api/projects/{pid}/separate")
@@ -428,9 +538,12 @@ def split(pid, quality, report):
             audioio.write_internal(folder(pid) / f"{k}.flac", st[k], sr, 20)
         for old in [folder(pid) / n for n in DERIVED[1:]] + list(folder(pid).glob("listo_*")):  # de la separación anterior
             old.unlink(missing_ok=True)
+        for n in SMALL.values():
+            (folder(pid) / n).unlink(missing_ok=True)
     report(0.99, "Buscando las mejores partes")
     g = load(pid)["grid"]
-    update(pid, separated=quality, suggest=extend.suggest(st, x, sr, g), params=None, extended=None, exported=False)
+    update(pid, separated=quality, suggest=extend.suggest(st, x, sr, g), suggest_algo=extend.ALGO, params=None, extended=None, exported=False)
+    tidy.submit(partial(shrink, pid))
 
 
 # ---------- Extended ----------

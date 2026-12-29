@@ -26,10 +26,20 @@ def _music():
         guid = (ctypes.c_byte * 16).from_buffer_copy(uuid.UUID("4BD8D571-6D19-48D3-BE97-422220080E43").bytes_le)
         path = ctypes.c_wchar_p()
         if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(guid), 0, None, ctypes.byref(path)) == 0:
-            return Path(path.value) / "Extended Studio"
+            return _named(Path(path.value))
     except (AttributeError, OSError):
         pass
-    return Path.home() / "Music" / "Extended Studio"
+    return _named(Path.home() / "Music")
+
+
+def _named(music):
+    """Si ya hay archivos en la carpeta con el nombre antiguo se sigue usando: rekordbox los busca ahí."""
+    old = music / "Extended Studio"
+    try:
+        used = old.is_dir() and any(old.iterdir())
+    except OSError:
+        used = False
+    return old if used else music / "DJ Studio Extended"
 
 
 OUT = _music()
@@ -162,6 +172,7 @@ def _finish(item):
             _drop(item)
         else:
             server.update(pid, saved=o["keep"], exported=True)
+            server.tidy.submit(lambda: server.shrink(pid))
         item.update(state="done", progress=1, message="Lista")
     except Exception as e:
         _fail(item, e)

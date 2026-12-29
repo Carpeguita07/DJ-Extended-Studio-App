@@ -1,5 +1,7 @@
 """Lectura y escritura de audio sin remuestrear ni recomprimir."""
+import os
 import subprocess
+import uuid
 from pathlib import Path
 
 import numpy as np
@@ -11,6 +13,7 @@ FFMPEG = ROOT / "bin" / "ffmpeg.exe"
 # Los archivos internos van a -6,02 dB (un bit exacto) para que los picos
 # por encima de 0 dBFS, habituales al decodificar MP3, no se recorten.
 HEADROOM = 0.5
+MP3_RATES = (32000, 44100, 48000)
 
 
 def to_native(src: Path, folder: Path) -> Path:
@@ -20,12 +23,18 @@ def to_native(src: Path, folder: Path) -> Path:
         return src
     except Exception:
         out = folder / "decoded.wav"
+        tmp = folder / f"{uuid.uuid4().hex}.parte"
         r = subprocess.run(
             [str(FFMPEG), "-v", "error", "-y", "-i", str(src), "-vn", "-map", "0:a:0",
-             "-c:a", "pcm_f32le", str(out)],
-            capture_output=True, text=True, errors="replace")
+             "-c:a", "pcm_f32le", "-f", "wav", str(tmp)],
+            capture_output=True, text=True, errors="replace", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if r.returncode:
+            tmp.unlink(missing_ok=True)
             raise ValueError("No se puede leer este archivo de audio.")
+        try:
+            tmp.replace(out)
+        except PermissionError:         # otro hilo acaba de crear el mismo y lo está leyendo
+            tmp.unlink(missing_ok=True)
         return out
 
 
@@ -47,8 +56,11 @@ def write_internal(path: Path, x, sr, bits=24):
     tmp.replace(path)
 
 
-def read_internal(path: Path):
+def read_internal(path: Path, length=None):
+    """length: muestras de la canción. Un MP3 puede traer unas pocas de más o de menos al final."""
     x, sr = read(path)
+    if length is not None and len(x) != length:
+        x = np.pad(x[:length], ((0, max(0, length - len(x))), (0, 0)))
     return x / HEADROOM, sr
 
 
@@ -60,28 +72,40 @@ FORMATS = {
 }
 
 
-def _mp3(path: Path, x, sr, title, bpm, report):
+def _mp3(path: Path, x, sr, title, bpm, report, calm=False):
     """MP3 a 320 kbps constantes con LAME.
 
     Nivel 3: a 320 kbps da menos error medido que los niveles 0 a 2 y tarda la tercera parte.
     """
-    rate = sr if sr in (32000, 44100, 48000) else 44100 if sr % 11025 == 0 else 48000
+    rate = sr if sr in MP3_RATES else 44100 if sr % 11025 == 0 else 48000
     cmd = [str(FFMPEG), "-v", "error", "-y", "-f", "f32le", "-ar", str(sr), "-ac", "2", "-i", "pipe:0",
            "-c:a", "libmp3lame", "-b:a", "320k", "-compression_level", "3", "-ar", str(rate), "-id3v2_version", "3"]
     for k, v in (("title", title), ("TBPM", bpm)):
         if v:
             cmd += ["-metadata", f"{k}={v}"]
     r = subprocess.Popen(cmd + ["-f", "mp3", str(path)], stdin=subprocess.PIPE, stderr=subprocess.PIPE,
-                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | (0x4000 if calm and os.name == "nt" else 0))    # 0x4000: sin prisa
     try:
         for i in range(0, len(x), 5 * sr):          # por trozos, para saber por dónde va
             r.stdin.write(np.ascontiguousarray(x[i:i + 5 * sr], "<f4").tobytes())
             report(min(1, (i + 5 * sr) / len(x)))
     except OSError:
         pass                                        # se ha cerrado antes de tiempo: lo explica su mensaje
+    except BaseException:                           # report ha pedido parar
+        r.kill()
+        r.communicate()
+        raise
     err = r.communicate()[1]
     if r.returncode:
         raise RuntimeError("No se ha podido crear el MP3: " + err.decode(errors="replace")[-200:])
+
+
+def write_small(path: Path, x, sr, title, report=lambda p: None):
+    """Pista interna en MP3 a 320 kbps, para canciones que ya venían comprimidas.
+
+    Va alineada con la original muestra a muestra, y su error queda más de 30 dB por debajo de la pista.
+    """
+    _mp3(path, x * HEADROOM, sr, title, None, report, True)
 
 
 def export(path: Path, x, sr, fmt: str, title: str | None = None, bpm=None, report=lambda p: None):

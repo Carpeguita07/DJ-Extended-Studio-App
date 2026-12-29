@@ -16,7 +16,7 @@ XF = 0.012  # fundido (s) que termina justo en el primer tiempo, para no tocar e
 INTRO_STYLES = ("instrumental", "progresiva", "bateria", "ninguna")
 BASE = ("drums", "bass", "other")   # sumadas dan la instrumental
 MIX_BARS = 4                        # compases de transición por defecto
-ALGO = 2                            # cambia cuando el mismo montaje pasa a sonar distinto
+ALGO = 3                            # cambia cuando el mismo montaje pasa a sonar distinto
 
 OUTRO_STYLES = ("acapella", "voz_bateria", "instrumental", "regresiva", "bateria", "ninguna")
 
@@ -79,11 +79,15 @@ def _pulse(drums, sr, grid, edges):
     return np.array([hit[bar == k].mean() if (bar == k).any() else 0.0 for k in range(len(edges) - 1)])
 
 
-def _vocal_mask(lv):
-    """True en los compases con voz real (no residuos de la separación)."""
+def _vocal_mask(lv, steps=None):
+    """True en los compases con voz real (no residuos de la separación).
+
+    Con steps (nivel de la voz en 16 partes por compás) exige además que cante alguien, no un coro suelto ni un eco.
+    """
     v = lv["vocals"]
     loud = np.percentile(v, 90)
-    return (v > loud - 18) & (v > lv["mix"] - 22)
+    m = (v > loud - 18) & (v > lv["mix"] - 22)
+    return m if steps is None else m & ((steps > np.percentile(steps, 85) - 14).mean(1) > 0.35)
 
 
 def _repetition(vocals, sr, edges):
@@ -119,7 +123,7 @@ def suggest(stems, mix, sr, grid, intro_bars=16, outro_bars=16):
     strong = np.flatnonzero(m > body - 9)
     exit_ = int(strong[-1]) + 1 if len(strong) else nb
     exit_ = max(exit_, min(entry + 4, nb))
-    voc = _vocal_mask(lv)
+    voc = _vocal_mask(lv, _steps(stems["vocals"], sr, edges, 16))
     lens = np.diff(edges)
 
     def mismatch(w, target):
@@ -175,6 +179,9 @@ def suggest(stems, mix, sr, grid, intro_bars=16, outro_bars=16):
     edge_db = lambda t: 20 * np.log10(float(vmono[max(0, int((t - beat / 2) * sr)):max(1, int(t * sr))].max(initial=0)) + 1e-5)
     vtop = 20 * np.log10(float(np.percentile(vmono, 99.5)) + 1e-5)
     still = _gaps(_steps(stems["vocals"], sr, edges), np.percentile(v, 80) - 9)     # tiempos sin voz
+    from . import cues
+    hooks = {q["bar"]: 1.0 if q["key"] == "last" else 0.8 for q in cues.find(stems, mix, sr, grid)
+             if q["key"] in ("chorus", "last") or q["name"] == cues.AGAIN[0]}      # comienzos del estribillo
     def best_voice(vlen):
         best = (-1e9, max(0, nb - vlen))
         for s in range(0, nb - vlen + 1):
@@ -186,6 +193,7 @@ def suggest(stems, mix, sr, grid, intro_bars=16, outro_bars=16):
             score = 4 * voc[w].mean() + 4 * rep + 0.12 * np.clip(v[w] - np.percentile(v, 80), -15, 3).mean()
             score -= mismatch(w, len_out)
             score -= 3 * still[w].mean() + 0.4 * still[s, :2].sum()
+            score += 3.2 * hooks.get(s, 0) * (mismatch(w, len_out) == 0)      # lo que la gente canta: el estribillo, y desde el principio
             score += 1.0 * bool(voc[s]) + 0.6 * ((s - entry) % 4 == 0) + 0.3 * s / nb
             score -= 0.04 * np.clip(edge_db(edges[s]) - (vtop - 30), 0, 30)          # frase ya empezada
             score -= 0.02 * np.clip(edge_db(edges[s + vlen]) - (vtop - 30), 0, 30)   # frase sin acabar
@@ -438,6 +446,50 @@ def _room(x, sr, seconds=2.2):
     return fftconvolve(x, ir, axes=0).astype(np.float32)
 
 
+def _echo(seg, voice, sr, beat, end):
+    """Rellena las pausas de la voz con el eco de su última palabra, a tempo y cada vez más lejos.
+
+    seg: la outro tal como suena; voice: solo su voz. Devuelve el eco, que se apaga cuando la voz vuelve.
+    """
+    hop = max(1, int(0.01 * sr))
+    n = min(end, len(voice)) // hop
+    out = np.zeros_like(seg)
+    if n < 20:
+        return out
+    level = lambda x: 10 * np.log10((x[:n * hop] ** 2).mean(1).reshape(-1, hop).mean(1) + 1e-9)
+    env, whole = level(voice), level(seg)
+    top = float(np.percentile(env, 85))
+    quiet = np.concatenate([[False], env < top - 17, [False]])
+    ups, downs = np.flatnonzero(~quiet[:-1] & quiet[1:]), np.flatnonzero(quiet[:-1] & ~quiet[1:])
+    step = int(round(beat / 2))
+    for i, j in zip(ups, downs):
+        a, b = i * hop, j * hop
+        if b - a < 0.6 * beat or i == 0 or np.median(whole[i:j]) > top - 9:
+            continue                            # pausa corta, o la base ya la llena
+        back = env[max(0, i - int(beat / hop)):i]
+        strong = np.flatnonzero(back > min(top - 6, back.max() - 3))
+        a -= (len(back) - 1 - int(strong[-1])) * hop    # donde aún canta con fuerza, no donde ya se apaga
+        lo = max(0, a - step)                   # el medio tiempo anterior: la última sílaba
+        tail = voice[lo:a + int(0.08 * sr)].copy()
+        r = min(len(tail) // 3, int(0.03 * sr))
+        tail[:r] *= np.linspace(0, 1, r, dtype=np.float32)[:, None]
+        tail[-r:] *= np.linspace(1, 0, r, dtype=np.float32)[:, None]
+        tail = sosfiltfilt(butter(2, (260, 4200), "bandpass", fs=sr, output="sos"), tail, axis=0).astype(np.float32)
+        wet = np.zeros((b - lo + int(0.05 * sr), 2), np.float32)
+        for k in range(1, 9):
+            p = k * step
+            if p >= len(wet):
+                break
+            m = min(len(tail), len(wet) - p)
+            side = np.array([1.0, 0.72] if k % 2 else [0.72, 1.0], np.float32)     # alterna un poco los lados
+            wet[p:p + m] += tail[:m] * side * 0.68 * 0.76 ** (k - 1)
+        r = min(int(0.12 * sr), len(wet) // 2)
+        wet[-r:] *= (np.cos(np.linspace(0, np.pi / 2, r, dtype=np.float32)) ** 2)[:, None]
+        m = min(len(wet), len(out) - lo)
+        out[lo:lo + m] += wet[:m]
+    return out
+
+
 def _finish(seg, sr, z, bar, sung, whole):
     """Cierra la outro en la muestra z: baja con suavidad, acaba la frase y deja que se apague en la sala."""
     fall = min(2 * bar, z / 2) if sung else min(bar, z / 2)
@@ -614,6 +666,18 @@ def render(mix, stems, sr, grid, p, report=lambda f, m: None):
             cut = _phrase_end(stems["vocals"], sr, last, min(1, ob / 4) * bar)
         seg, xf, total = _segment(stems, sr, edges, layers, src, bar_len, max(0, cut or 0) + int(0.15 * sr))
         z = xf + total + (cut or 0)                 # donde acaba la música de la outro
+        lift = 1.0
+        if mb:
+            # Si la canción acaba bajando, la outro no irrumpe: entra a su altura y sube poco a poco
+            heard = lambda q: float(np.percentile(q[q > q.max() - 30], 60)) if len(q) else -100.0
+            before = heard(_steps(mix, sr, edges[max(0, exit_ - 2):exit_ + 1]).ravel())
+            after = heard(np.concatenate([_steps(sum(stems[n] for n in layers[0]), sr, edges[src[layers[0][0]][0] + k:][:2]).ravel()
+                                          for k in range(min(2, src[layers[0][0]][1]))]))
+            low = float(np.clip(before - 1 - after, -7, 0))
+            high = float(np.clip(before - 4 - after, 0, 3)) if sung else 0.0       # y si queda muy por debajo, se acerca
+            if low < -1 or high > 0.5:
+                lift = _curve(len(seg), [(0, low + high), (xf + int(bar / 2), low + high), (xf + int(max(2, mb) * bar), high), (len(seg), high)])
+                seg *= lift
         if mb:
             first = split(layers)[0]
             names = [n for n in BASE if n not in first]
@@ -634,6 +698,11 @@ def render(mix, stems, sr, grid, p, report=lambda f, m: None):
                     w[-xf:] *= np.cos(np.linspace(0, np.pi / 2, xf, dtype=np.float32))[:, None]
                     pieces.append((t_exit - up, w))
                     touched.append((t_exit - up, t_exit))
+        if mb and sung:
+            only = _segment(stems, sr, edges, [("vocals",)] * ob, src, bar_len, max(0, cut or 0) + int(0.15 * sr))[0] * lift
+            alone = xf + (total // 2 if p["outro_style"] == "voz_bateria" else 0)      # con batería no hay hueco
+            only[:alone] = 0
+            seg += _echo(seg, only, sr, bar / 4, z)
         seg = _finish(seg, sr, z, bar, sung, cut is not None)
         pk = float(np.abs(seg).max())
         if pk > limit and not mb:
