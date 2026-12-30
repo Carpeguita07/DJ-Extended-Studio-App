@@ -14,9 +14,9 @@ Con la primera canción descarga el modelo de separación: 80 MB en calidad ráp
 
 Al abrirse, el programa compara su versión con la de `app/version.txt` en el repositorio público escrito en **Ajustes** (viene puesto este). Si hay una más nueva, la descarga y la instala. Sin conexión se abre igual, y si la versión nueva no arranca, vuelve a la anterior. Conserva las canciones guardadas, los modelos y los componentes.
 
-Si vienes de Extended Studio, la primera vez que lo abras se actualiza y la segunda aparecen el nombre y el icono nuevos.
+Si tu icono todavía se llama Extended Studio (versión 3.3 o anterior), descarga `DJ Studio Extended.exe` y ábrelo una vez. Si pregunta por la copia que ya tienes, pulsa **Sí** para conservar tus canciones.
 
-Para publicar una versión, sube los archivos cambiados, incluidos `app/version.txt` con un número mayor y el `.exe`, a la rama principal. `Extended Studio.exe` es el mismo programa que `DJ Studio Extended.exe`: hace falta para que se actualicen las instalaciones 3.3 y anteriores.
+Para publicar una versión, sube los archivos cambiados, incluidos `app/version.txt` con un número mayor y el `.exe`, a la rama principal.
 
 ### Crear el .exe
 
