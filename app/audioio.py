@@ -73,7 +73,7 @@ FORMATS = {
 }
 
 
-def _mp3(path: Path, x, sr, title, bpm, report, calm=False, plain=False):
+def _mp3(path: Path, x, sr, title, bpm, report, calm=False, plain=False, key=None):
     """MP3 a 320 kbps constantes con LAME.
 
     Nivel 3: a 320 kbps da menos error medido que los niveles 0 a 2 y tarda la tercera parte.
@@ -83,7 +83,7 @@ def _mp3(path: Path, x, sr, title, bpm, report, calm=False, plain=False):
     rate = sr if sr in MP3_RATES else 44100 if sr % 11025 == 0 else 48000
     cmd = [str(FFMPEG), "-v", "error", "-y", "-f", "f32le", "-ar", str(sr), "-ac", "2", "-i", "pipe:0",
            "-c:a", "libmp3lame", "-b:a", "320k", "-compression_level", "3", "-ar", str(rate), "-id3v2_version", "3"]
-    for k, v in (("title", title), ("TBPM", bpm)):
+    for k, v in (("title", title), ("TBPM", bpm), ("TKEY", key)):
         if v:
             cmd += ["-metadata", f"{k}={v}"]
     if plain:
@@ -113,7 +113,7 @@ def write_small(path: Path, x, sr, title, report=lambda p: None):
     _mp3(path, x * HEADROOM, sr, title, None, report, True)
 
 
-def export(path: Path, x, sr, fmt: str, title: str | None = None, bpm=None, report=lambda p: None, plain=False):
+def export(path: Path, x, sr, fmt: str, title: str | None = None, bpm=None, report=lambda p: None, plain=False, key=None):
     """Escribe el archivo final. Devuelve la ganancia (dB) aplicada para no recortar."""
     _, container, subtype = FORMATS[fmt]
     gain = 1.0
@@ -124,7 +124,7 @@ def export(path: Path, x, sr, fmt: str, title: str | None = None, bpm=None, repo
             x = x * gain
         x = np.minimum(x, 1 - 2 ** -23)
     if fmt == "mp3":
-        _mp3(path, x, sr, title, bpm, report, plain=plain)
+        _mp3(path, x, sr, title, bpm, report, plain=plain, key=key)
         return round(20 * np.log10(gain), 6)
     with sf.SoundFile(str(path), "w", sr, x.shape[1], subtype, format=container) as f:
         if title:

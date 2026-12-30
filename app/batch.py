@@ -52,6 +52,12 @@ def touched(pid, bpm):
             i.update(bpm=bpm, note="")
 
 
+def keyed(pid, key):
+    for i in list(items):
+        if i["id"] == pid:
+            i.update(key=key and key["camelot"])
+
+
 def _missing():
     """Quita de la lista las canciones que se han eliminado desde otro sitio."""
     from . import server
@@ -61,7 +67,7 @@ def _missing():
 def add(meta, options):
     from . import server
     item = {"id": meta["id"], "name": meta["name"], "stage": "analysis", "state": "queued", "progress": 0, "message": "Esperando",
-            "note": "", "bpm": None, "options": options}
+            "note": "", "bpm": None, "key": None, "options": options}
     with lock:
         items.append(item)
     server.worker.submit(lambda: _analyse(item), 1)
@@ -137,7 +143,10 @@ def _analyse(item):
     try:
         if shutil.disk_usage(server.DATA).free < LOW_DISK:
             raise ValueError("Queda poco espacio en el disco (hacen falta al menos 3 GB libres).")
-        g = analysis.analyse(*server.source(pid))
+        x, sr = server.source(pid)
+        g = analysis.analyse(x, sr)
+        item.update(message="Buscando la tonalidad", progress=0.8)
+        keyed(pid, server.find_key(pid, x, sr))
         server.update(pid, grid=g, auto_grid=g)
         item.update(bpm=g["bpm"], note="Compases dudosos: revísala" if _doubt(g) else "")
         with lock:

@@ -496,7 +496,7 @@ def songs():
             if not hot and not ext:
                 continue
             eh = (ext or {}).get("hot") or {"list": []}
-            out.append({"id": m["id"], "name": m["name"], "bpm": m["grid"]["bpm"], "original": cues.placed(hot["list"], m["grid"]) if hot else [],
+            out.append({"id": m["id"], "name": m["name"], "bpm": m["grid"]["bpm"], "key": (m.get("key") or {}).get("camelot"), "original": cues.placed(hot["list"], m["grid"]) if hot else [],
                         "extended": eh["list"] if ext else None, "found": _find(m)})
     return {"songs": out, "loaded": bool(lib), "pads": server.PADS}
 
@@ -545,6 +545,8 @@ def _new_track(n, path, meta, info, sr, fmt):
                               "TotalTime": str(int(seconds)), "AverageBpm": f"{meta['grid']['bpm']:.2f}", "DateAdded": time.strftime("%Y-%m-%d"),
                               "BitRate": "320" if fmt == "mp3" else str(int(size * 8 / seconds / 1000)), "SampleRate": str(sr),
                               "Location": "file://localhost/" + quote(str(path).replace("\\", "/"), safe="/:!'(),~*")})
+    if meta.get("key"):
+        el.set("Tonality", meta["key"]["camelot"])
     for start, bpm, p in tempo_marks(t + lead, pos):
         ET.SubElement(el, "TEMPO", {"Inizio": f"{start:.3f}", "Bpm": f"{bpm:.2f}", "Metro": "4/4", "Battito": str(p + 1)})
     return el, lead

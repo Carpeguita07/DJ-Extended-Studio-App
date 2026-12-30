@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import analysis, audioio, batch, cues, exports, extend, rekordbox, separation, settings
+from . import analysis, audioio, batch, cues, exports, extend, rekordbox, separation, settings, tonality
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
@@ -42,6 +42,8 @@ async def lifespan(_):
     for m in projects():        # las guardadas con versiones anteriores también se pasan a MP3
         if m["saved"] and m["separated"]:
             tidy.submit(partial(shrink, m["id"]))
+        if m["saved"] and m["bpm"] and not m["key"]:        # y se les busca la tonalidad
+            tidy.submit(partial(find_key, m["id"]))
     yield
     sweep()
 
@@ -415,7 +417,7 @@ def projects():
         try:
             m = json.loads(p.read_text("utf-8"))
             out.append({**{k: m.get(k) for k in ("id", "name", "created", "separated", "duration", "lossy")}, "saved": m.get("saved", True),
-                        "bpm": (m.get("grid") or {}).get("bpm"), "extended": bool(m.get("extended")), "hot": bool(m.get("hot"))})
+                        "bpm": (m.get("grid") or {}).get("bpm"), "extended": bool(m.get("extended")), "hot": bool(m.get("hot")), "key": (m.get("key") or {}).get("camelot")})
         except Exception:
             continue
     return sorted(out, key=lambda m: -m["created"])
@@ -447,11 +449,28 @@ def ingest(file: UploadFile):
     return meta, x, sr
 
 
+def find_key(pid, x=None, sr=None):
+    """Busca la tonalidad. Si algo falla, la canción se puede usar igual, solo que sin ella."""
+    try:
+        if x is None:
+            if load(pid).get("key"):
+                return None
+            x, sr = source(pid)
+        k = tonality.detect(x, sr)
+        with lock:
+            now = load(pid).get("key")
+            return now if now and now["own"] else update(pid, key=k)["key"]
+    except Exception:
+        traceback.print_exc()
+
+
 def analyse(pid, x=None, sr=None):
     def job(report):
         report(0.2, "Analizando BPM y compases")
         a, rate = (x, sr) if x is not None else source(pid)
         g = analysis.analyse(a, rate)
+        report(0.85, "Buscando la tonalidad")
+        find_key(pid, a, rate)
         update(pid, grid=g, auto_grid=g)
 
     start(pid, "analysis", job)
@@ -469,6 +488,23 @@ def get(pid: str):
     meta = load(pid)
     if not meta["grid"] and pid not in jobs and not batch.owns(pid):   # se cerró la aplicación a mitad del análisis
         analyse(pid)
+    elif meta["grid"] and not meta.get("key") and (jobs.get(pid) or {}).get("state") not in ("queued", "running") and not batch.owns(pid) and pid not in _asked:
+        _asked.add(pid)                 # canción de una versión anterior
+        start(pid, "key", lambda report: (report(0.3, "Buscando la tonalidad"), find_key(pid)), montage.submit)
+    return public(meta)
+
+
+_asked: set = set()
+
+
+@app.put("/api/projects/{pid}/key")
+def set_key(pid: str, body: dict = Body()):
+    """Tonalidad elegida a mano. Sin ella, vuelve a la detectada."""
+    with lock:
+        old = load(pid).get("key")
+        auto = old["auto"] if old and old["own"] else old
+        meta = update(pid, key=_try(tonality.chosen, body["camelot"], auto) if body.get("camelot") else auto)
+    batch.keyed(pid, meta["key"])
     return public(meta)
 
 

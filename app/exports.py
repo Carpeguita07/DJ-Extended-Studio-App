@@ -61,7 +61,8 @@ def free(path):
 def mark(meta, what):
     """Identifica el contenido: si no ha cambiado, no hay que volver a escribirlo."""
     if what == "extended":
-        return f"{meta['extended']['version']}_{meta['grid']['bpm']:g}"
+        key = (meta.get("key") or {}).get("camelot")
+        return f"{meta['extended']['version']}_{meta['grid']['bpm']:g}" + (f"_{key}" if key else "")
     return f"{meta['separated']}_{meta.get('split_at', 0)}"
 
 
@@ -80,17 +81,17 @@ def write(pid, what, fmt, report=lambda p: None):
         return done, "igual"
     base, ext = safe(meta["name"]), audioio.FORMATS[fmt][0]
     if what == "extended":
-        bpm = meta["grid"]["bpm"]
+        bpm, key = meta["grid"]["bpm"], (meta.get("key") or {}).get("camelot")
         path, title = EXTENDED / f"{base} (Extended) {bpm:g} BPM.{ext}", f"{meta['name']} (Extended)"
         x, sr = audioio.read(server.ensure(pid, "extended.wav"))
     else:
-        bpm, label = None, server.STEMS[what]
+        bpm, key, label = None, None, server.STEMS[what]
         path, title = STEMS / base / f"{base} ({label}).{ext}", f"{meta['name']} ({label})"
         x, sr = audioio.read_internal(server.ensure(pid, f"{what}.flac"))
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"~{uuid.uuid4().hex}.{ext}")
     try:
-        audioio.export(tmp, x, sr, fmt, title, bpm, report, plain=what == "extended")
+        audioio.export(tmp, x, sr, fmt, title, bpm, report, plain=what == "extended", key=key)
         with lock:
             before = (server.load(pid).get("files") or {}).get(f"{what}|{fmt}")
             old = Path(before["path"]) if before else None
