@@ -40,6 +40,8 @@ de acuerdo, no lo uses.
 5. COMPONENTES DE TERCEROS
    El programa incluye o descarga componentes y modelos de otros autores. Cada
    uno se rige por su propia licencia, y esta no la cambia ni la limita.
+   El modelo que detecta la tonalidad es Keysh, de dmckean44, con licencia
+   CC BY-NC-SA 4.0: detalles en app/keysh/LICENCIAS.txt.
 
 6. PROPIEDAD Y FIN DEL PERMISO
    El titular conserva todos los derechos que no se conceden aquí. Si incumples

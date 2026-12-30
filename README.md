@@ -1,6 +1,6 @@
 # DJ Studio Extended
 
-Aplicación de escritorio para DJ: analiza el BPM y los compases de una canción, separa sus pistas, crea una versión extended con intro instrumental y outro solo con la voz, y pone hot cues para rekordbox. Todo se procesa en tu ordenador. Hasta la versión 3.3 se llamaba Extended Studio.
+Aplicación de escritorio para DJ: analiza el BPM, los compases y la tonalidad de una canción, separa sus pistas, crea una versión extended con intro instrumental y outro solo con la voz, y pone hot cues para rekordbox. Todo se procesa en tu ordenador. Hasta la versión 3.3 se llamaba Extended Studio.
 
 **[Manual en PDF](Manual%20de%20DJ%20Studio%20Extended.pdf)**: instalación paso a paso, uso y solución de problemas.
 
@@ -36,6 +36,12 @@ Después puedes cambiar los estilos y la duración de la intro y la outro, o arr
 ### Transición entre partes
 
 La base de la intro llega entera a la canción y sigue debajo hasta que esta trae la suya, para que no quede un hueco. Si el trozo elegido tiene un corte, se rellena con el mismo tiempo de otro compás. En la salida, la base del final continúa bajo la voz de la outro y se va apagando. La outro sale del estribillo si se puede, a un volumen igualado con el final de la canción, y sus pausas se cubren con un eco a tempo. Termina donde la voz acaba la frase, con una bajada suave. «Corte directo» une las partes sin mezclarlas.
+
+## Tonalidad
+
+Aparece junto al BPM en formato Camelot (8A, 5B…), con las tonalidades que mezclan bien. La calculan tres métodos independientes: si coinciden es lo más fiable, y si no, la canción queda marcada como dudosa. Puedes cambiarla a mano. Se escribe en las extended en MP3 y en el archivo para rekordbox.
+
+El modelo es [Keysh](https://huggingface.co/dmckean44/keysh), de dmckean44, con licencia CC BY-NC-SA 4.0 (ver `app/keysh/LICENCIAS.txt`).
 
 ## Varias canciones a la vez
 
