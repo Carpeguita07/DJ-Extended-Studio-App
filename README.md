@@ -8,7 +8,7 @@ Aplicación de escritorio para DJ: analiza el BPM, los compases y la tonalidad d
 
 Descarga `DJ Studio Extended.exe` de este repositorio y ábrelo. No hace falta instalar Python. La primera vez descarga los componentes y crea un icono en el escritorio. Necesita Windows de 64 bits y espacio libre: 14 GB con tarjeta NVIDIA, 7 GB sin ella.
 
-Con la primera canción descarga el modelo de separación: 80 MB en calidad rápida, 700 MB en alta y 1,6 GB en máxima.
+Con la primera canción descarga el modelo de separación: 80 MB en calidad rápida, 700 MB en alta y 900 MB en máxima.
 
 ### Actualizaciones
 
@@ -35,7 +35,7 @@ Después puedes cambiar los estilos y la duración de la intro y la outro, o arr
 
 ### Transición entre partes
 
-La base de la intro llega entera a la canción y sigue debajo hasta que esta trae la suya, para que no quede un hueco. Si el trozo elegido tiene un corte, se rellena con el mismo tiempo de otro compás. En la salida, la base del final continúa bajo la voz de la outro y se va apagando. La outro sale del estribillo si se puede, a un volumen igualado con el final de la canción, y sus pausas se cubren con un eco a tempo. Termina donde la voz acaba la frase, con una bajada suave. «Corte directo» une las partes sin mezclarlas.
+La base de la intro llega entera a la canción y sigue debajo hasta que esta trae la suya, para que no quede un hueco. Si el trozo elegido tiene un corte, se rellena con el mismo tiempo de otro compás. En la salida, la base del final continúa bajo la voz de la outro y se va apagando. La outro sale del estribillo si se puede, a un volumen igualado con el final de la canción, y sus pausas se cubren con un eco a tempo. Termina donde la voz acaba la frase, con una bajada suave. La base del bucle se limpia comparándola con las demás veces que suena en la canción: lo que solo aparece en una, como un resto de voz, se quita. «Corte directo» une las partes sin mezclarlas.
 
 ## Tonalidad
 
@@ -71,6 +71,10 @@ Para hacerlo con muchas canciones de golpe, abre en «Toda mi colección de reko
 
 Las canciones no se modifican. De cada exportación se guarda una copia en `Música\DJ Studio Extended\Copias de rekordbox`, y «Volver a estos» prepara el archivo para recuperar los hot cues de esa fecha. Antes de la primera vez haz también una copia completa en rekordbox (Archivo, Biblioteca, Copia de seguridad de la biblioteca). Los pasos detallados y los problemas habituales están en el [manual](Manual%20de%20DJ%20Studio%20Extended.pdf).
 
+## Análisis recordados
+
+El programa recuerda el BPM, los compases, la tonalidad, los hot cues y los cambios que hagas en cada canción, aunque no la guardes. Se escribe al momento y ocupa 1 o 2 KB por canción. Al abrirla otro día aparece como la dejaste, sin volver a analizarla, aunque el archivo haya cambiado de nombre, de carpeta o de etiquetas. En **Ajustes** puedes ver cuántas hay y olvidarlas.
+
 ## Mis canciones y espacio
 
 Las canciones que abres son temporales: al cerrar el programa se borran, salvo las que marques con «Guardar». De las guardadas se conservan el archivo original y tres pistas; lo demás se recalcula al abrirlas.
@@ -90,7 +94,7 @@ En «Mis canciones» ves lo que ocupa cada una, abres su carpeta con «Ver archi
 ## Calidad
 
 - Rápida: un modelo ligero, unas 4 veces más rápido. Puede dejar restos de voz en la instrumental.
-- Alta: BS-RoFormer SW, que saca voz, batería y bajo de una pasada. Máxima: con más solape y la voz promediada con Mel-Band RoFormer. Sin una tarjeta NVIDIA pueden tardar media hora o más por canción.
+- Alta: BS-RoFormer SW, que saca voz, batería y bajo de una pasada. Máxima: combina además su voz con la de [BS-RoFormer Resurrection](https://huggingface.co/pcunwa/BS-Roformer-Resurrection), de pcunwa, que se descarga de su página la primera vez. Sin una tarjeta NVIDIA pueden tardar media hora o más por canción.
 - La parte original de la extended se copia muestra a muestra, a su frecuencia original. En los compases de transición se le suma la base o la voz; con «Corte directo» no se le suma nada.
 - Voz + batería + bajo + melodía suman la canción original.
 - El MP3 a 320 kbps conserva las frecuencias hasta 20 kHz, pero no es idéntico al original. Para eso usa WAV o FLAC.
@@ -98,6 +102,6 @@ En «Mis canciones» ves lo que ocupa cada una, abres su carpeta con «Ver archi
 
 ## Carpetas
 
-- `data`: canciones abiertas y guardadas. No se suben a GitHub.
+- `data`: canciones abiertas y guardadas, y los análisis recordados. No se suben a GitHub.
 - `models`: modelos de separación.
 - `escritorio`: código del `.exe`.
