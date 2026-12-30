@@ -94,9 +94,9 @@ class Ventana : Form
 {
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int n);
 
-    static readonly Color Fondo = Color.FromArgb(26, 28, 32), Texto = Color.FromArgb(236, 238, 241), Suave = Color.FromArgb(169, 176, 186), Naranja = Color.FromArgb(255, 125, 92);
+    static readonly Color Fondo = Color.FromArgb(11, 13, 18), Texto = Color.FromArgb(241, 244, 248), Suave = Color.FromArgb(159, 171, 187), Naranja = Color.FromArgb(255, 106, 69), Turquesa = Color.FromArgb(47, 211, 195);
     readonly Label title = new Label(), step = new Label(), hint = new Label();
-    readonly Panel track = new Panel(), fill = new Panel(), box = new Panel();
+    readonly Panel track = new Panel(), fill = new Panel(), box = new Panel(), logo = new Panel();
     readonly Button retry = new Button();
     readonly string[] args;
     string home, log;
@@ -113,25 +113,40 @@ class Ventana : Form
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         BackColor = Fondo; ForeColor = Texto;
         Font = new Font("Segoe UI", 11);
-        StartPosition = FormStartPosition.CenterScreen;
-        var area = Screen.PrimaryScreen.WorkingArea;
-        float k; using (var g = CreateGraphics()) k = g.DpiX / 96f;
-        Size = new Size(Math.Min((int)(1440 * k), area.Width), Math.Min((int)(980 * k), area.Height));
+        var area = Screen.FromPoint(Cursor.Position).WorkingArea;
+        // Con CreateGraphics la ventana nacería aquí, aún pequeña, y al crecer se saldría por abajo a la derecha
+        float k; using (var g = Graphics.FromHwnd(IntPtr.Zero)) k = g.DpiX / 96f;
         MinimumSize = new Size((int)(420 * k), (int)(500 * k));
-        box.Size = new Size((int)(560 * k), (int)(250 * k));
-        title.Font = new Font("Segoe UI Semibold", 20); title.Text = Nombre.Hoy; title.SetBounds(0, 0, box.Width, (int)(46 * k));
-        step.SetBounds(0, (int)(56 * k), box.Width, (int)(28 * k)); step.Text = "Abriendo…";
-        track.SetBounds(0, (int)(92 * k), box.Width, (int)(8 * k)); track.BackColor = Color.FromArgb(45, 49, 56);
+        int ancho = Math.Min((int)(1440 * k), area.Width * 9 / 10), alto = Math.Min((int)(980 * k), area.Height * 9 / 10);
+        StartPosition = FormStartPosition.Manual;       // el sitio que ocupa si se quita de pantalla completa
+        Bounds = new Rectangle(area.X + (area.Width - ancho) / 2, area.Y + (area.Height - alto) / 2, ancho, alto);
+        WindowState = FormWindowState.Maximized;
+        int alza = (int)(150 * k);
+        box.Size = new Size((int)(640 * k), (int)(250 * k) + alza);
+        logo.SetBounds((box.Width - (int)(120 * k)) / 2, 0, (int)(120 * k), (int)(120 * k)); logo.Paint += Logo;
+        foreach (var l in new[] { title, step, hint }) l.TextAlign = ContentAlignment.TopCenter;
+        title.Font = new Font("Bahnschrift", 28, FontStyle.Bold); title.Text = Nombre.Hoy; title.SetBounds(0, alza - (int)(8 * k), box.Width, (int)(56 * k));
+        step.SetBounds(0, alza + (int)(56 * k), box.Width, (int)(28 * k)); step.Text = "Abriendo…";
+        track.SetBounds(0, alza + (int)(92 * k), box.Width, (int)(8 * k)); track.BackColor = Color.FromArgb(33, 39, 51);
         fill.SetBounds(0, 0, 0, track.Height); fill.BackColor = Naranja; track.Controls.Add(fill); track.Visible = false;
-        hint.SetBounds(0, (int)(112 * k), box.Width, (int)(90 * k)); hint.ForeColor = Suave; hint.Font = new Font("Segoe UI", 10);
-        retry.SetBounds(0, (int)(208 * k), (int)(130 * k), (int)(38 * k)); retry.Text = "Reintentar"; retry.FlatStyle = FlatStyle.Flat; retry.BackColor = Naranja; retry.ForeColor = Color.Black; retry.Visible = false;
+        hint.SetBounds(0, alza + (int)(112 * k), box.Width, (int)(90 * k)); hint.ForeColor = Suave; hint.Font = new Font("Segoe UI", 10);
+        retry.SetBounds((box.Width - (int)(130 * k)) / 2, alza + (int)(208 * k), (int)(130 * k), (int)(38 * k)); retry.Text = "Reintentar"; retry.FlatStyle = FlatStyle.Flat; retry.BackColor = Naranja; retry.ForeColor = Color.Black; retry.Visible = false;
         retry.Click += delegate { retry.Visible = false; Empezar(); };
-        box.Controls.AddRange(new Control[] { title, step, track, hint, retry });
+        box.Controls.AddRange(new Control[] { logo, title, step, track, hint, retry });
         Controls.Add(box);
         Resize += delegate { box.Location = new Point((ClientSize.Width - box.Width) / 2, (ClientSize.Height - box.Height) / 2); };
         OnResize(EventArgs.Empty);
         Shown += delegate { int on = 1; DwmSetWindowAttribute(Handle, 20, ref on, 4); Empezar(); };
         FormClosing += AlCerrar;
+    }
+
+    static void Logo(object s, PaintEventArgs e)
+    {   // las cinco barras del icono
+        var p = (Panel)s; float u = p.Width / 32f; e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        var bars = new[] { new[] { 2f, 8f }, new[] { 8f, 16f }, new[] { 14f, 26f }, new[] { 20f, 16f }, new[] { 26f, 8f } };
+        for (int i = 0; i < 5; i++)
+            using (var pen = new Pen(i < 2 ? Turquesa : i == 2 ? Texto : Naranja, 4 * u) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round })
+                e.Graphics.DrawLine(pen, (bars[i][0] + 2) * u, (16 - bars[i][1] / 2 + 2) * u, (bars[i][0] + 2) * u, (16 + bars[i][1] / 2 - 2) * u);
     }
 
     string Arg(string n) { int i = Array.IndexOf(args, n); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
