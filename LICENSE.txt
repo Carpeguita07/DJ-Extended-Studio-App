@@ -1,0 +1,60 @@
+LICENCIA DE USO PERSONAL Y NO COMERCIAL
+DJ Studio Extended
+
+Copyright (c) 2026 Carpeguita07. Todos los derechos reservados.
+
+"El programa" es DJ Studio Extended: su código, el archivo .exe, el manual y
+los demás archivos de este repositorio. "El titular" es Carpeguita07.
+
+Al descargar, instalar o usar el programa aceptas esta licencia. Si no estás
+de acuerdo, no lo uses.
+
+1. QUÉ PUEDES HACER
+   Puedes descargar, instalar y usar el programa gratis, en tus propios
+   dispositivos, solo para uso personal y sin fines comerciales. También puedes
+   hacer copias de seguridad para ti. Este permiso es personal, no exclusivo y
+   no se puede ceder a otra persona.
+
+2. QUÉ ESTÁ PROHIBIDO SIN PERMISO ESCRITO DEL TITULAR
+   a) Vender, alquilar, sublicenciar o comercializar de cualquier forma el
+      programa, entero o en parte, modificado o no.
+   b) Usarlo en una actividad profesional o de empresa, o para ofrecer
+      servicios o productos por los que se cobre.
+   c) Obtener ingresos con él, también mediante publicidad, suscripciones,
+      donaciones o descargas de pago.
+   d) Redistribuirlo o publicarlo en otro sitio. Para compartirlo, envía el
+      enlace a este repositorio.
+   e) Publicar o distribuir versiones modificadas u obras basadas en él.
+   f) Quitar o cambiar los avisos de autoría o esta licencia.
+
+3. GITHUB
+   Esta licencia no limita los derechos que las condiciones de servicio de
+   GitHub dan a sus usuarios para ver y bifurcar (fork) repositorios públicos
+   dentro de GitHub. Una bifurcación no da permiso para ningún otro uso.
+
+4. MÚSICA
+   Esta licencia no da ningún derecho sobre las canciones que proceses. Eres
+   responsable de tener los permisos necesarios para usarlas, modificarlas o
+   difundirlas.
+
+5. COMPONENTES DE TERCEROS
+   El programa incluye o descarga componentes y modelos de otros autores. Cada
+   uno se rige por su propia licencia, y esta no la cambia ni la limita.
+
+6. PROPIEDAD Y FIN DEL PERMISO
+   El titular conserva todos los derechos que no se conceden aquí. Si incumples
+   esta licencia, tu permiso termina y debes dejar de usar el programa y borrar
+   tus copias.
+
+7. SIN GARANTÍA
+   El programa se ofrece tal cual, sin garantías de ningún tipo. En la medida
+   en que lo permita la ley, el titular no responde de los daños o pérdidas que
+   cause su uso, incluida la pérdida de datos. Haz copia de seguridad de tu
+   música y de tu biblioteca de rekordbox.
+
+8. DERECHOS QUE DA LA LEY
+   Nada de esta licencia limita los derechos que la ley te reconozca y a los
+   que no se pueda renunciar.
+
+Para pedir un permiso distinto, contacta con el titular en:
+https://github.com/Carpeguita07/DJ-Extended-Studio-App
