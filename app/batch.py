@@ -49,7 +49,7 @@ def touched(pid, bpm):
     """Se ha corregido el BPM o la cuadrícula a mano."""
     for i in list(items):
         if i["id"] == pid:
-            i.update(bpm=bpm, note="")
+            i.update(bpm=bpm, note="", known=False)
 
 
 def keyed(pid, key):
@@ -143,12 +143,17 @@ def _analyse(item):
     try:
         if shutil.disk_usage(server.DATA).free < LOW_DISK:
             raise ValueError("Queda poco espacio en el disco (hacen falta al menos 3 GB libres).")
-        x, sr = server.source(pid)
-        g = analysis.analyse(x, sr)
+        meta = server.load(pid)
+        g, known = meta["grid"], bool(meta["grid"])
+        if not known:
+            x, sr = server.source(pid)
+            g = analysis.analyse(x, sr)
         item.update(message="Buscando la tonalidad", progress=0.8)
-        keyed(pid, server.find_key(pid, x, sr))
-        server.update(pid, grid=g, auto_grid=g)
-        item.update(bpm=g["bpm"], note="Compases dudosos: revísala" if _doubt(g) else "")
+        keyed(pid, meta.get("key") or server.find_key(pid, *(() if known else (x, sr))))
+        if not known:
+            server.update(pid, grid=g, auto_grid=g)
+        checked = known and g != meta["auto_grid"]              # ya la corregiste: no hay nada que avisar
+        item.update(bpm=g["bpm"], note="Recuperada con tus cambios" if checked else "Compases dudosos: revísala" if _doubt(g) else "Ya analizada" if known else "", known=known)
         with lock:
             if item["options"]["review"]:
                 item.update(state="ready", progress=1, message="Lista para revisar")

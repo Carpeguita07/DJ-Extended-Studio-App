@@ -1,17 +1,19 @@
 """Separación en pistas.
 
 Alta:   BS-RoFormer SW saca voz, batería, bajo y melodía de una pasada.
-Máxima: además se promedia la voz con Mel-Band RoFormer (Kimberley Jensen), con más solape.
+Máxima: la voz se combina además con la de BS-RoFormer Resurrection (unwa), un modelo que solo hace eso.
 Rápida: un solo pase de Demucs v4 para todo.
 
 La instrumental y «melodía» se obtienen por resta en la frecuencia de muestreo original,
 así que voz + batería + bajo + melodía suman exactamente la canción.
 """
 import gc
+import hashlib
 import logging
 import os
 import threading
 from pathlib import Path
+from types import SimpleNamespace as NS
 
 import numpy as np
 import soxr
@@ -23,13 +25,17 @@ MODELS = ROOT / "models"
 MODELS.mkdir(exist_ok=True)
 os.environ["PATH"] = str(ROOT / "bin") + os.pathsep + os.environ["PATH"]
 
-KIM = "vocals_mel_band_roformer.ckpt"
+VOICE = "BS-Roformer-Resurrection.ckpt"
+VOICE_URL = "https://huggingface.co/pcunwa/BS-Roformer-Resurrection/resolve/main/" + VOICE
+VOICE_SHA = "9dbfe5cb572e4ed32a15ec727d7bd06c8d7aba97509e6fda5bc008bb1e0b2dd5"
+VOICE_PART = 0.65               # peso de su voz en la mezcla; medido con canciones de voz y base conocidas
 SW = "BS-Roformer-SW.ckpt"
 FAST = "htdemucs.yaml"
 SR = 44100
-SIZE = {SW: 699, KIM: 913}      # MB, para contar por dónde va la descarga
-# De versiones anteriores: ya no se usan y ocupan casi 1 GB
-OLD = ("model_bs_roformer_ep_317_sdr_12.9755.ckpt", "model_bs_roformer_ep_317_sdr_12.9755.yaml", "htdemucs_ft.yaml",
+SIZE = {SW: 699, VOICE: 205}     # MB, para contar por dónde va la descarga
+# De versiones anteriores: ya no se usan y ocupan casi 2 GB
+OLD = ("vocals_mel_band_roformer.ckpt", "vocals_mel_band_roformer.yaml",
+       "model_bs_roformer_ep_317_sdr_12.9755.ckpt", "model_bs_roformer_ep_317_sdr_12.9755.yaml", "htdemucs_ft.yaml",
        "f7e0c4bc-ba3fe64a.th", "d12395a8-e57c48e6.th", "92cfc3b6-ef3bcb9c.th", "04573f0d-f3cf25b2.th")
 
 
@@ -79,6 +85,53 @@ def _fetch(model, tell):
         raise ValueError("No se ha podido descargar el modelo de separación. Comprueba la conexión a internet y vuelve a intentarlo.")
     finally:
         done.set()
+
+
+def _fetch_voice(tell):
+    """Descarga el modelo de voz de su página oficial y comprueba que es exactamente el esperado."""
+    path = MODELS / VOICE
+    if path.exists():
+        return
+    import requests
+    part, sha, got = path.with_suffix(".partial"), hashlib.sha256(), 0
+    try:
+        with requests.get(VOICE_URL, stream=True, timeout=30) as r, open(part, "wb") as f:
+            r.raise_for_status()
+            for block in r.iter_content(1 << 20):
+                f.write(block)
+                sha.update(block)
+                got += len(block)
+                tell(f"Descargando el modelo de voz, solo la primera vez: {min(99, round(got / 1e4 / SIZE[VOICE]))} % de {SIZE[VOICE]} MB")
+        if sha.hexdigest() != VOICE_SHA:
+            raise OSError("incompleto o distinto")
+        part.replace(path)
+    except OSError:                         # las de requests también lo son
+        part.unlink(missing_ok=True)
+        raise ValueError("No se ha podido descargar el modelo de voz de la calidad máxima. Comprueba la conexión a internet y vuelve a intentarlo, o usa la calidad alta.")
+
+
+def _voice(mix, cb):
+    """Voz [2, n] según el segundo modelo."""
+    import torch
+    from audio_separator.separator.uvr_lib_v5.roformer.bs_roformer import BSRoformer
+    bands = (2,) * 24 + (4,) * 12 + (12,) * 8 + (24,) * 8 + (48,) * 8 + (128, 129)
+    net = BSRoformer(dim=256, depth=12, stereo=True, num_stems=1, time_transformer_depth=1, freq_transformer_depth=1, linear_transformer_depth=0,
+                     freqs_per_bands=bands, dim_head=64, heads=8, flash_attn=True, dim_freqs_in=1025,
+                     stft_n_fft=2048, stft_hop_length=512, stft_win_length=2048, mask_estimator_depth=2)
+    net.load_state_dict(torch.load(MODELS / VOICE, map_location="cpu", weights_only=True))
+    cfg = NS(model=NS(stft_hop_length=512), inference=NS(dim_t=1536), training=NS(target_instrument="vocals"))
+    peak = max(float(np.abs(mix).max()), 1e-6)
+    try:
+        net = net.eval().to("cuda" if torch.cuda.is_available() else "cpu")
+        with torch.inference_mode():
+            out = _windows(NS(model_run=net, model_data_cfgdict=cfg), mix / peak, 1.25, ("vocals",), cb)["vocals"] * peak
+    finally:
+        del net
+        gc.collect()
+        torch.cuda.empty_cache()
+    if not np.isfinite(out).all():
+        raise RuntimeError("El modelo ha devuelto audio no válido.")
+    return out
 
 
 def _windows(inst, mix, overlap, wanted, cb):
@@ -178,14 +231,15 @@ def separate(x, sr, quality, report):
 
     end = 0.55 if best else 1
     mix44 = down(x).T.copy()
-    for m in (SW, KIM) if best else (SW,):
-        _fetch(m, lambda text: report(0, text))
+    _fetch(SW, lambda text: report(0, text))
+    if best:
+        _fetch_voice(lambda text: report(0, text))
     report(0, "Separando voz, batería, bajo y melodía")
     s = _run(SW, mix44, lambda p: report(p * end, "Separando voz, batería, bajo y melodía"),
-             overlap=2 if best else 1.25, wanted=("vocals", "drums", "bass"))
+             wanted=("vocals", "drums", "bass"))
     if best:
-        kim = _run(KIM, mix44, lambda p: report(end + p * (1 - end), "Refinando la voz"), overlap=2)
-        s["vocals"] = (s["vocals"] + kim["vocals"]) / 2
+        v = _voice(mix44, lambda p: report(end + p * (1 - end), "Refinando la voz"))
+        s["vocals"] = (1 - VOICE_PART) * s["vocals"] + VOICE_PART * v
     s = {k: up(_quiet(v.T, SR)).astype(np.float32) for k, v in s.items()}
     instrumental = x - s["vocals"]
     return {**s, "instrumental": instrumental, "other": (instrumental - s["drums"] - s["bass"]).astype(np.float32)}

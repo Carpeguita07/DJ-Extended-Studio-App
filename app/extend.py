@@ -9,6 +9,7 @@ import numpy as np
 from scipy.ndimage import maximum_filter1d, uniform_filter1d
 from scipy.signal import butter, fftconvolve, sosfiltfilt
 
+from . import repeats
 from .analysis import HOP, _positions, bar_edges, onset_envelope
 
 XF = 0.012  # fundido (s) que termina justo en el primer tiempo, para no tocar el golpe
@@ -16,7 +17,7 @@ XF = 0.012  # fundido (s) que termina justo en el primer tiempo, para no tocar e
 INTRO_STYLES = ("instrumental", "progresiva", "bateria", "ninguna")
 BASE = ("drums", "bass", "other")   # sumadas dan la instrumental
 MIX_BARS = 4                        # compases de transición por defecto
-ALGO = 3                            # cambia cuando el mismo montaje pasa a sonar distinto
+ALGO = 4                            # cambia cuando el mismo montaje pasa a sonar distinto
 
 OUTRO_STYLES = ("acapella", "voz_bateria", "instrumental", "regresiva", "bateria", "ninguna")
 
@@ -622,6 +623,12 @@ def render(mix, stems, sr, grid, p, report=lambda f, m: None):
     if not grid["constant"]:        # el compás de referencia es el de la zona de cada unión
         whole = float(np.median(lens[max(0, exit_ - 8):exit_]))
     limit = max(float(np.abs(mix).max()), 1 - 2 ** -20)
+
+    def polished(w):
+        """Las pistas con el bucle de la base limpio de restos de voz."""
+        s = {**stems, **{k: repeats.consensus(stems[k], stems["vocals"], sr, edges, range(w[0], w[0] + w[1])) for k in BASE}}
+        return {**s, "instrumental": sum(s[k] for k in BASE)}
+
     pieces = []  # (posición, audio)
     touched = []  # tramos con audio sumado al original
 
@@ -631,9 +638,9 @@ def render(mix, stems, sr, grid, p, report=lambda f, m: None):
         bar_len = whole if grid["constant"] else span(ins)
         layers = _layers(p["intro_style"], ib)
         if mb:
-            seg, xf, total = _farewell(stems, mix, sr, edges, split(layers), src, bar_len, entry, mb)
+            seg, xf, total = _farewell(polished(ins), mix, sr, edges, split(layers), src, bar_len, entry, mb)
         else:
-            seg, xf, total = _segment(stems, sr, edges, layers, src, bar_len)
+            seg, xf, total = _segment(polished(ins), sr, edges, layers, src, bar_len)
         seg = seg[xf:]                      # el archivo arranca clavado en el compás 1
         r = int(0.001 * sr)
         seg[:r] *= np.linspace(0, 1, r, dtype=np.float32)[:, None]
@@ -688,7 +695,8 @@ def render(mix, stems, sr, grid, p, report=lambda f, m: None):
         if sung:
             last = int(round((edges[voc[0] + (ob - 1) % voc[1]] + bar_len) * sr))
             cut = _phrase_end(stems["vocals"], sr, last, min(1, ob / 4) * bar)
-        seg, xf, total = _segment(stems, sr, edges, layers, src, bar_len, max(0, cut or 0) + int(0.15 * sr))
+        based = p["outro_style"] in ("instrumental", "regresiva", "bateria", "voz_bateria")
+        seg, xf, total = _segment(polished(ins) if based else stems, sr, edges, layers, src, bar_len, max(0, cut or 0) + int(0.15 * sr))
         z = xf + total + (cut or 0)                 # donde acaba la música de la outro
         lift = 1.0
         if mb:

@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import analysis, audioio, batch, cues, exports, extend, rekordbox, separation, settings, tonality
+from . import analysis, audioio, batch, cues, exports, extend, memory, rekordbox, separation, settings, tonality
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
@@ -44,6 +44,8 @@ async def lifespan(_):
             tidy.submit(partial(shrink, m["id"]))
         if m["saved"] and m["bpm"] and not m["key"]:        # y se les busca la tonalidad
             tidy.submit(partial(find_key, m["id"]))
+        if m["saved"] and m["bpm"] and not m["audio"]:      # y su análisis se apunta también aparte
+            tidy.submit(partial(adopt, m["id"]))
     yield
     sweep()
 
@@ -123,7 +125,17 @@ def update(pid, **kw):
         meta = load(pid)
         meta.update(kw)
         save(meta)
+        if any(k in kw for k in (*memory.KEEP, "params", "audio")):
+            memory.remember(meta, bool(kw.get("params")))
         return meta
+
+
+def adopt(pid):
+    """Las canciones guardadas con versiones anteriores no tenían huella."""
+    try:
+        update(pid, audio=memory.fingerprint(source(pid)[0]))
+    except (HTTPException, OSError, ValueError):
+        pass
 
 
 def source(pid):
@@ -363,6 +375,17 @@ def reset_settings():
     return settings.reset()
 
 
+@app.get("/api/memory")
+def memory_size():
+    return memory.size()
+
+
+@app.delete("/api/memory")
+def memory_forget():
+    """Olvida los análisis. Las canciones abiertas o guardadas conservan el suyo."""
+    return memory.forget()
+
+
 @app.post("/api/library/folder")
 def library_folder():
     os.startfile(DATA)
@@ -416,7 +439,7 @@ def projects():
     for p in DATA.glob("*/meta.json"):
         try:
             m = json.loads(p.read_text("utf-8"))
-            out.append({**{k: m.get(k) for k in ("id", "name", "created", "separated", "duration", "lossy")}, "saved": m.get("saved", True),
+            out.append({**{k: m.get(k) for k in ("id", "name", "created", "separated", "duration", "lossy", "audio")}, "saved": m.get("saved", True),
                         "bpm": (m.get("grid") or {}).get("bpm"), "extended": bool(m.get("extended")), "hot": bool(m.get("hot")), "key": (m.get("key") or {}).get("camelot")})
         except Exception:
             continue
@@ -444,7 +467,11 @@ def ingest(file: UploadFile):
         raise HTTPException(400, str(e) if isinstance(e, ValueError) else "No se puede leer este archivo de audio.")
     meta = {"id": pid, "name": Path(name).stem, "filename": name, "bytes": src.stat().st_size, "file": src.name, "created": time.time(), "sr": sr,
             "duration": len(x) / sr, "lossy": ext in (".mp3", ".m4a", ".aac", ".ogg", ".opus", ".wma"),
-            "saved": False, "exported": False, "grid": None, "auto_grid": None, "separated": False, "suggest": None, "params": None, "extended": None, "hot": None, "files": {}}
+            "saved": False, "exported": False, "grid": None, "auto_grid": None, "separated": False, "suggest": None, "params": None, "extended": None, "hot": None, "files": {},
+            "audio": memory.fingerprint(x), "remembered": False}
+    known = memory.recall(meta["audio"])
+    if known:                           # ya se analizó otro día: vuelve como la dejaste
+        meta.update({k: known.get(k) for k in memory.KEEP}, remembered=True)
     save(meta)
     return meta, x, sr
 
@@ -479,7 +506,8 @@ def analyse(pid, x=None, sr=None):
 @app.post("/api/projects")
 def create(file: UploadFile):
     meta, x, sr = ingest(file)
-    analyse(meta["id"], x, sr)
+    if not meta["grid"]:
+        analyse(meta["id"], x, sr)
     return public(meta)
 
 
@@ -608,8 +636,9 @@ def split(pid, quality, report):
     g, hot = meta["grid"], meta.get("hot")
     if not (hot and hot["own"]):
         hot = {"list": cues.find(st, x, sr, g), "own": False}
+    mine = (memory.recall(meta.get("audio")) or {}).get("options")      # lo que cambiaste la última vez en su extended
     update(pid, separated=quality, split_at=int(time.time() * 1000), suggest=settings.propose(st, x, sr, g), suggest_algo=extend.ALGO,
-           params=None, extended=None, exported=False, hot=hot)
+           params=mine["params"] if mine and mine["grid"] == g else None, extended=None, exported=False, hot=hot)
     tidy.submit(partial(shrink, pid))
 
 
