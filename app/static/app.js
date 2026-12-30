@@ -358,12 +358,24 @@ function steps(busy) { // en qué punto está la canción y qué toca ahora
     : n === 3 ? `Elige intro y outro y pulsa «Actualizar extended».`
     : "Ya está. Escúchala con ▶ y pulsa «Descargar extended».";
 }
+// ---------- Tonalidad ----------
+const NOTES = { "8B": "Do mayor", "3B": "Re♭ mayor", "10B": "Re mayor", "5B": "Mi♭ mayor", "12B": "Mi mayor", "7B": "Fa mayor", "2B": "Fa♯ mayor", "9B": "Sol mayor", "4B": "La♭ mayor", "11B": "La mayor", "6B": "Si♭ mayor", "1B": "Si mayor", "5A": "Do menor", "12A": "Re♭ menor", "7A": "Re menor", "2A": "Mi♭ menor", "9A": "Mi menor", "4A": "Fa menor", "11A": "Fa♯ menor", "6A": "Sol menor", "1A": "La♭ menor", "8A": "La menor", "3A": "Si♭ menor", "10A": "Si menor" };
+const keyHue = k => (parseInt(k) * 30 + 140) % 360;
+for (let n = 1; n <= 12; n++) for (const s of "AB") $("key").add(new Option(`${n}${s} · ${NOTES[n + s]}`, n + s));
+function keyField(busy) {
+  const k = song.key; $("keybox").hidden = $("keyinfo").hidden = !k; if (!k) return;
+  const auto = k.own && k.auto, first = $("key").options[0]; if (first.value === "") first.remove(); if (auto) $("key").add(new Option(`Detectada: ${k.auto.camelot}`, ""), 0);
+  $("key").value = k.camelot; $("key").disabled = busy; $("key").style.setProperty("--h", keyHue(k.camelot));
+  $("keyinfo").classList.toggle("warn", !k.own && k.level === "baja");
+  $("keyinfo").textContent = `${k.camelot}, ${k.name}. ` + (k.own ? "La has elegido tú. " : k.level === "alta" ? "Los tres métodos coinciden. " : k.level === "media" ? `Bastante segura; la otra opción es ${k.second}. ` : `Dudosa: también podría ser ${k.second}. Compruébala de oído. `) + `Mezcla bien con ${k.friends.slice(0, 2).join(", ")} y ${k.friends[2]}.`;
+}
+$("key").onchange = guard(async e => { const id = song.id, m = await api(`/${id}/key`, "PUT", { camelot: e.target.value }); if (song?.id !== id) return; song.key = m.key; ui(); list(); if (batch.items.length) bpoll(); });
 const live = j => !!j && ["queued", "running"].includes(j.state);
 function ui() {
   if (!song) return;
   stale = true;
   const wait = batch.items.find(i => i.id === song.id && ["queued", "running"].includes(i.state)), job = wait && !live(song.job) ? { kind: "batch", state: wait.state, message: wait.message, progress: wait.progress } : song.job, busy = live(job), g = song.grid, rendering = busy && job.kind === "render";
-  $("name").textContent = song.name;
+  $("name").textContent = song.name; keyField(busy);
   $("facts").textContent = [mmss(song.duration), `${song.sr / 1000} kHz`.replace(".", ","), song.lossy ? "Archivo comprimido: la extended conserva su calidad, pero no puede superarla" : "Sin pérdida"].join(" · ");
   $("job").hidden = !busy || (rendering && !autoRender); $("rjob").hidden = !rendering;
   if (rendering) { $("rmsg").textContent = job.message; $("rpct").textContent = `${Math.round(job.progress * 100)} %`; $("rbar").value = job.progress; }
@@ -372,7 +384,7 @@ function ui() {
     $("jobpct").textContent = job.kind !== "analysis" ? `${Math.round(p * 100)} %` + (job.kind === "separation" && p > .08 && el > 10 ? ` · quedan unos ${mmss(el / p * (1 - p))}` : "") : "";
     if (job.kind !== "analysis") $("jobbar").value = p; else $("jobbar").removeAttribute("value");
   }
-  $("gridbar").hidden = !g;
+  $("gridbar").hidden = $("findings").hidden = !g;
   if (g) {
     bpmField();
     const low = g.bar_confidence < .8 || (!g.free && g.beat_confidence < .7), el = $("conf"); el.classList.toggle("warn", low);
@@ -550,11 +562,13 @@ async function list() {
 $("songs").onchange = guard(async e => { if (e.target.value) { if (savePending) await flushGrid(); await show(await api("/" + e.target.value)); } });
 const upload = guard(async f => {
   if (!f) return; if (savePending) await flushGrid(); $("open").disabled = $("drop").disabled = true; $("open").firstElementChild.textContent = "Abriendo…";
+  $("drop").textContent = "Abriendo…";
   try { const d = new FormData(); d.append("file", f); await show(await api("", "POST", d)); }
-  finally { $("open").disabled = $("drop").disabled = false; $("open").firstElementChild.textContent = "Abrir canción"; $("file").value = ""; }
+  finally { $("open").disabled = $("drop").disabled = false; $("open").firstElementChild.textContent = $("drop").textContent = "Abrir canción"; $("file").value = ""; }
 });
 const opened = l => /\.xml$/i.test(l[0].name) ? copenFile(l[0]) : l.length > 1 || !$("batch").hidden ? addMany([...l]) : upload(l[0]);
 $("open").onclick = $("drop").onclick = () => $("file").click();
+$("dropmany").onclick = () => $("files").click();
 $("file").onchange = e => upload(e.target.files[0]); $("file").multiple = false;
 let depth = 0;
 addEventListener("dragenter", e => { e.preventDefault(); depth++; document.body.classList.add("over"); });
@@ -580,25 +594,43 @@ async function bapi(path = "", method = "GET", body) {
   if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : "Ha fallado la operación"); return j;
 }
 $("bgoprefs").onclick = () => view("settings");
-const PLACES = { song: ["deck"], batch: ["many", "batch"], cues: ["hot", "cues"], library: ["lib", "library"], settings: ["cfg", "settings"] }; // [botón, sección]
+const PLACES = { home: ["home", "empty"], song: ["deck"], batch: ["many", "batch"], cues: ["hot", "cues"], library: ["lib", "library"], settings: ["cfg", "settings"] }; // [botón, sección]
 function view(name) {
   place = name; const other = name !== "song"; if (other && !(name === "batch" && inBatch()) && player.playing) player.pause(); if (name !== "cues") hush();
   for (const k in PLACES) { const [b, s] = PLACES[k]; if (k === name) $(b).setAttribute("aria-current", "page"); else $(b).removeAttribute("aria-current"); if (s) $(s).hidden = k !== name; }
-  const inside = name === "batch" && inBatch(); $("work").hidden = $("player").hidden = !song || other && !inside; $("work").classList.toggle("under", inside); $("empty").hidden = other || !!song; if (song) ui(); stale = true; if (!$("empty").hidden) hero();
+  const inside = name === "batch" && inBatch(); $("work").hidden = $("player").hidden = !song || other && !inside; $("work").classList.toggle("under", inside); if (name === "song" && !song) $("empty").hidden = false; if (song) ui(); stale = true; if (!$("empty").hidden) { hero(); recent(); }
   if (name === "batch") bpoll(); if (name === "library") library(); if (name === "cues") cload(); scrollTo(0, 0);
 }
 const inBatch = () => !!song && batch.items.some(i => i.id === song.id);
 for (const k in PLACES) $(PLACES[k][0]).onclick = () => view(k);
 function badge(id, n) { const b = $(id).querySelector(".badge"); b.textContent = n || ""; b.hidden = !n; }
-function hero() { // lo que hace el programa, en un dibujo: intro, canción y outro
-  const c = $("hero"), d = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight; if (!w) return; c.width = w * d; c.height = h * d; const g = c.getContext("2d"); g.scale(d, d);
-  const step = 6, n = Math.floor(w / step);
+// La portada: intro, canción y outro en una onda por la que pasa la aguja
+const calm = matchMedia("(prefers-reduced-motion: reduce)"); let heroOn = false;
+function hero() { if (!heroOn) { heroOn = true; requestAnimationFrame(heroFrame); } }
+function heroFrame(ms) {
+  const c = $("hero"), d = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight; if (!w || document.hidden) { heroOn = false; return; }
+  if (c.width !== Math.round(w * d) || c.height !== Math.round(h * d)) { c.width = Math.round(w * d); c.height = Math.round(h * d); }
+  const g = c.getContext("2d"); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
+  const step = Math.max(6, w / 210), n = Math.floor(w / step), still = calm.matches, at = still ? 2 : (ms / 14000) % 1.06;
   for (let i = 0; i < n; i++) {
-    const x = i / n, kick = Math.exp(-(i % 8) / 2.2), wob = .5 + .5 * Math.sin(i * 1.7) * Math.cos(i * .53), intro = x < .26, outro = x > .76;
-    const a = intro ? .22 + .5 * kick * (.4 + x * 2.2) : outro ? (.18 + .5 * wob) * (1 - (x - .76) * 2.6) : .34 + .42 * kick + .24 * wob;
-    g.fillStyle = intro ? C.inst : outro ? C.voice : C.text; g.beginPath(); const y = Math.max(2, a * h * .48); g.roundRect(i * step + 1, h / 2 - y, step - 2.5, 2 * y, 2); g.fill();
+    const x = i / n, kick = Math.exp(-(i % 8) / 2.2), wob = .5 + .5 * Math.sin(i * 1.7) * Math.cos(i * .53), intro = x < .26, outro = x > .76, near = Math.exp(-(((x - at) * 26) ** 2));
+    const a = intro ? .2 + .5 * kick * (.4 + x * 2.2) : outro ? (.18 + .5 * wob) * (1 - (x - .76) * 2.6) : .36 + .42 * kick + .2 * wob;
+    g.globalAlpha = still || x <= at ? 1 : .42; g.fillStyle = intro ? C.inst : outro ? C.voice : C.text; const y = Math.max(2, Math.min(.98, a * (1 + .16 * near)) * h * .5);
+    g.beginPath(); g.roundRect(i * step + 1, h / 2 - y, step * .58, 2 * y, 2); g.fill();
   }
+  g.globalAlpha = 1; if (still) { heroOn = false; return; }
+  if (at < 1) { g.fillStyle = C.voice; g.fillRect(at * w - 1, 0, 2, h); }
+  requestAnimationFrame(heroFrame);
 }
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("empty").hidden) hero(); });
+const recent = guard(async () => {
+  const l = (await api("")).filter(p => p.bpm), id = localStorage.last; l.sort((a, b) => (b.id === id) - (a.id === id)); $("lastbox").hidden = !l.length;
+  $("lastlist").replaceChildren(...l.slice(0, 5).map(p => {
+    const li = document.createElement("li"), b = document.createElement("button"), n = document.createElement("b"), t = document.createElement("span"), k = document.createElement("span");
+    n.textContent = p.name; t.textContent = `${+p.bpm.toFixed(1)} BPM`; if (p.key) { k.className = "key"; k.textContent = p.key; k.style.setProperty("--h", keyHue(p.key)); k.title = NOTES[p.key]; }
+    b.append(n, t, k); b.onclick = guard(async () => { if (savePending) await flushGrid(); if (song?.id === p.id) view("song"); else await show(await api("/" + p.id)); }); li.append(b); return li;
+  }));
+});
 async function addMany(files) {
   view("batch"); bfail(null); if (bnone()) return bfail(new Error("Marca al menos una opción: extended, pistas o hot cues."));
   const options = JSON.stringify(boptions()), first = !copying.length;
@@ -649,7 +681,7 @@ function blist() {
   $("bstart").hidden = !todo; $("bstart").disabled = bnone(); $("bstart").textContent = `${$("b_extended").checked ? "Crear" : $("b_stems").checked ? "Separar" : "Marcar"} ${todo === 1 ? "la canción" : `las ${todo} canciones`}`;
   const row = (name, i) => {
     const li = document.createElement("li"), b = document.createElement("button"), t = document.createElement("small"), s = document.createElement("span"), c = document.createElement("span"), x = document.createElement("button");
-    b.className = "open"; b.textContent = name; t.textContent = i.bpm ? `${+i.bpm.toFixed(2)} BPM` + (seen.has(i.id) ? " · Revisada" : "") : ""; b.append(t); b.disabled = !i.bpm; if (i.id) b.onclick = () => bopen(i.id); if (i.id && i.id === song?.id) { li.className = "now"; b.setAttribute("aria-current", "true"); }
+    b.className = "open"; b.textContent = name; t.textContent = i.bpm ? `${+i.bpm.toFixed(2)} BPM` + (i.key ? ` · ${i.key}` : "") + (seen.has(i.id) ? " · Revisada" : "") : ""; b.append(t); b.disabled = !i.bpm; if (i.id) b.onclick = () => bopen(i.id); if (i.id && i.id === song?.id) { li.className = "now"; b.setAttribute("aria-current", "true"); }
     s.textContent = i.note && !live(i) && i.state !== "error" ? i.note : i.message; s.className = i.state === "error" ? "bad" : i.note && !live(i) ? "warn" : i.state === "done" ? "ok" : "";
     if (i.state === "running") { const p = document.createElement("progress"); p.max = 1; p.value = i.progress; p.setAttribute("aria-label", "Progreso de " + name); c.append(p); }
     x.textContent = "Quitar"; x.className = "quiet"; x.hidden = !i.id || live(i); x.setAttribute("aria-label", `Quitar de la lista: ${name}`); x.onclick = btry(async () => { if (i.state === "done" || confirm(`¿Quitar «${name}» de la lista? Tu archivo original no se toca.`)) await bremove([i.id]); });
@@ -688,7 +720,7 @@ function csrows() {
   $("csongs").replaceChildren(...l.map(q => {
     const li = document.createElement("li"), c = document.createElement("input"), n = document.createElement("label"), i = document.createElement("small"), b = document.createElement("button"), box = document.createElement("div"), list = ext ? q.extended : q.original, ok = cfits(q);
     c.type = "checkbox"; c.id = n.htmlFor = "cs" + q.id; c.checked = ok && csel.has(q.id); c.disabled = !ok; c.onchange = () => { ctouched = true; c.checked ? csel.add(q.id) : csel.delete(q.id); cstotals(); };
-    n.textContent = q.name; i.textContent = [`${+q.bpm.toFixed(2)} BPM`, ext ? (q.extended ? (q.extended.length ? many(q.extended.length, "punto", "puntos") : "Sin hot cues: ábrela y pulsa Marcar hot cues") : "Todavía no tiene extended") : !q.original.length ? "Sin hot cues: ábrela y pulsa Marcar hot cues" : csongs.loaded ? (q.found !== null ? "Está en tu colección" : "No la encuentro en la colección abierta") : many(q.original.length, "punto", "puntos")].join(" · "); n.append(i);
+    n.textContent = q.name; i.textContent = [`${+q.bpm.toFixed(2)} BPM` + (q.key ? ` · ${q.key}` : ""), ext ? (q.extended ? (q.extended.length ? many(q.extended.length, "punto", "puntos") : "Sin hot cues: ábrela y pulsa Marcar hot cues") : "Todavía no tiene extended") : !q.original.length ? "Sin hot cues: ábrela y pulsa Marcar hot cues" : csongs.loaded ? (q.found !== null ? "Está en tu colección" : "No la encuentro en la colección abierta") : many(q.original.length, "punto", "puntos")].join(" · "); n.append(i);
     b.textContent = "Abrir y retocar"; b.className = "quiet"; b.setAttribute("aria-label", `Abrir y retocar: ${q.name}`); b.onclick = ctry(async () => { if (savePending) await flushGrid(); const m = await api("/" + q.id); await show(m); if (ext && m.extended) setSource("extended"); });
     box.className = "pads"; if (list?.length) box.append(...padBox(list, (d, g, p) => { const id = `${q.id}${ext}${p.key}`; g.dataset.id = id; g.setAttribute("aria-pressed", cplaying === id); g.onclick = ctry(() => chearAt(`/api/projects/${q.id}/audio/${ext ? "extended" : "mix"}`, p.time, id)); }));
     li.append(c, n, b); if (list?.length) li.append(box); return li;
@@ -825,7 +857,7 @@ function lrows() {
   $("slist").replaceChildren(...l.map(p => {
     const li = document.createElement("li"), c = document.createElement("input"), n = document.createElement("label"), i = document.createElement("small"), z = document.createElement("span"), a = document.createElement("span");
     c.type = "checkbox"; c.id = n.htmlFor = "ls" + p.id; c.checked = lmarked.has(p.id); c.onchange = () => { c.checked ? lmarked.add(p.id) : lmarked.delete(p.id); lmarks(); };
-    n.textContent = p.name; i.textContent = [p.bpm && `${+p.bpm.toFixed(1)} BPM`, p.duration && mmss(p.duration), p.extended && "Extended", p.separated && "Pistas", p.lossy ? "Comprimida" : "Sin pérdida"].filter(Boolean).join(" · "); n.append(i);
+    n.textContent = p.name; i.textContent = [p.bpm && `${+p.bpm.toFixed(1)} BPM`, p.key, p.duration && mmss(p.duration), p.extended && "Extended", p.separated && "Pistas", p.lossy ? "Comprimida" : "Sin pérdida"].filter(Boolean).join(" · "); n.append(i);
     z.className = "size"; z.textContent = !p.saved ? "Sin guardar" : p.shrinking ? "Pasando a MP3" : mega(p.kept); if (p.saved && p.size > p.kept * 1.1) z.title = `Ahora ocupa ${mega(p.size)}. Se reduce al cerrar el programa.`; z.classList.toggle("warn", !p.saved);
     a.className = "actions"; const add = (text, fn, label) => { const b = document.createElement("button"); b.textContent = text; b.setAttribute("aria-label", `${label || text}: ${p.name}`); b.onclick = ltry(fn); a.append(b); };
     add("Abrir", async () => { if (savePending) await flushGrid(); await show(await api("/" + p.id)); });
@@ -886,5 +918,5 @@ guard(async () => {
   }
   $("speed").textContent = sys.gpu ? `Se usa tu tarjeta ${sys.gpu}.` : "Este ordenador no tiene una tarjeta NVIDIA compatible: usa la rápida. Las otras pueden tardar media hora o más por canción.";
 })();
-view("song");
-guard(async () => { fetch("/api/batch").then(r => r.json()).then(b => $("outpath").textContent = b.folder); const l = await list(); const p = l.find(x => x.id === localStorage.last); if (p) await show(await api("/" + p.id)); })();
+view("home");
+guard(async () => { fetch("/api/batch").then(r => r.json()).then(b => $("outpath").textContent = b.folder); await list(); })();

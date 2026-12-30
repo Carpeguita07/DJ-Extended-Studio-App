@@ -14,7 +14,7 @@ h2 { font-size: 32px; font-weight: 700; line-height: 1.12; letter-spacing: -.01e
 h3 { font-size: 19px; font-weight: 600; }
 
 header { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 20px; padding: 22px 14px 18px; background: var(--side); border-right: 1px solid var(--line); overflow-y: auto; }
-h1 { display: flex; align-items: center; gap: 11px; padding: 0 8px; font-size: 18px; font-weight: 400; line-height: 1.1; }
+h1 { font-size: 18px; font-weight: 400; line-height: 1.1; } #home { width: 100%; justify-content: flex-start; gap: 11px; padding: 4px 8px; font-size: 18px; line-height: 1.1; white-space: normal; text-align: left; background: none; border-color: transparent; } #home[aria-current] { cursor: default; }
 h1 span { max-width: 8ch; } h1 b { font-weight: 700; } .logo { width: 38px; height: 38px; flex: none; }
 #open { min-height: 46px; font-size: 16px; }
 nav { display: grid; gap: 3px; }
@@ -44,12 +44,22 @@ button[aria-pressed=true] { background: var(--text); color: var(--bg); border-co
 :focus-visible { outline: 2px solid var(--inst); outline-offset: 2px; }
 input::placeholder { color: var(--soft); opacity: 1; }
 
-#empty { max-width: 900px; margin: 7vh auto 0; text-align: center; color: var(--soft); }
-#drop { width: 100%; min-height: 400px; flex-direction: column; gap: 10px; white-space: normal; background: var(--panel); border: 2px dashed var(--line); border-radius: 18px; margin-bottom: 18px; padding: 34px; }
-#drop:hover { border-color: var(--inst); } #hero { width: 100%; height: 150px; margin-bottom: 20px; }
-#drop strong { font-size: 30px; font-weight: 700; line-height: 1.15; letter-spacing: -.01em; }
-#drop span { color: var(--soft); max-width: 46ch; }
-body.over #drop, body.over #wavebox { border-color: var(--voice); }
+/* Portada: la onda ocupa todo el ancho y enseña lo que hace el programa */
+#empty { display: flex; flex-direction: column; gap: clamp(26px, 5vh, 56px); min-height: calc(100vh - 56px); justify-content: center; }
+#show { background: #07080b; border: 1px solid var(--line); border-radius: 18px; padding: clamp(18px, 3vh, 34px) 0 16px; overflow: hidden; }
+#hero { display: block; width: 100%; height: clamp(150px, 34vh, 380px); }
+#parts { display: grid; grid-template-columns: 26% 50% 24%; margin-top: 14px; font-size: 17px; font-weight: 600; text-align: center; } #parts :first-child { color: var(--inst); } #parts :last-child { color: var(--voice); }
+.front { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 28px 64px; align-items: start; } .front:has(.last[hidden]) { grid-template-columns: minmax(0, 1fr); }
+.lead { display: grid; gap: 18px; } .lead h2 { font-size: clamp(34px, 3.6vw, 56px); line-height: 1.04; letter-spacing: -.02em; text-wrap: balance; } .lead p { font-size: 18px; max-width: 52ch; color: var(--soft); } .lead .hint { font-size: 15px; }
+.big { min-height: 54px; padding: 10px 26px; font-size: 18px; border-radius: 10px; }
+.last { display: grid; gap: 10px; } #lastlist { list-style: none; border-bottom: 1px solid var(--line); }
+#lastlist button { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto 52px; gap: 14px; justify-content: stretch; align-items: center; min-height: 52px; padding: 8px 6px; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; } #lastlist button:hover { background: var(--panel); }
+#lastlist b { font-weight: 600; font-size: 16px; overflow: hidden; text-overflow: ellipsis; } #lastlist span { color: var(--soft); font-variant-numeric: tabular-nums; }
+/* Tonalidad: cada número de la rueda Camelot tiene su color, como en los programas de DJ */
+.key { display: inline-block; min-width: 40px; padding: 2px 8px; border-radius: 6px; text-align: center; font-weight: 700; color: hsl(var(--h) 75% 74%); background: hsl(var(--h) 45% 20%); } #lastlist .key { color: hsl(var(--h) 75% 74%); }
+#key { min-height: 46px; margin-left: 6px; font-size: 19px; font-weight: 700; color: hsl(var(--h, 0) 75% 74%); background: var(--bg); } #key option { color: var(--text); font-size: 15px; }
+#findings { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 28px; } #keyinfo { color: var(--soft); } #keyinfo.warn { color: var(--drums); }
+body.over #show, body.over #wavebox { border-color: var(--voice); }
 
 #work { display: flex; flex-direction: column; gap: 16px; }
 .title p { color: var(--soft); margin-top: 4px; }
@@ -175,19 +185,18 @@ footer { position: sticky; bottom: 0; display: flex; align-items: center; gap: 1
 #seek { flex: 1; min-width: 90px; } #vu { width: 120px; height: 22px; flex: none; }
 
 @media (max-width: 1280px) {
-  body { grid-template-columns: 92px minmax(0, 1fr); } header { padding: 16px 8px; gap: 14px; } h1 { justify-content: center; padding: 0; } h1 span, .recent { display: none; }
+  body { grid-template-columns: 92px minmax(0, 1fr); } header { padding: 16px 8px; gap: 14px; } #home { justify-content: center; padding: 0; } h1 span, .recent { display: none; }
   #open { white-space: normal; font-size: 14px; line-height: 1.2; padding: 7px 4px; } nav button { flex-direction: column; justify-content: center; gap: 5px; padding: 9px 2px; font-size: 13px; line-height: 1.15; white-space: normal; text-align: center; min-height: 62px; }
   .badge { position: absolute; top: 4px; right: 10px; margin: 0; } main { padding: 22px; } footer { padding: 10px 22px; gap: 14px; }
 }
 @media (max-width: 1280px) and (min-width: 1051px) { #tools { grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); } #stemlist li { grid-template-columns: 6px minmax(68px, 1fr) auto auto; gap: 8px; } #stemlist button { padding-inline: 10px; } #stemlist [data-act=mute] { min-width: 76px; } }
-@media (max-width: 1050px) { .three { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } #tools { grid-template-columns: minmax(0, 1fr); } footer { flex-wrap: wrap; } #vu { display: none; } #slist li { grid-template-columns: 18px minmax(0, 1fr) 96px; } #slist .actions { grid-column: 2 / -1; } }
+@media (max-width: 1050px) { .front { grid-template-columns: minmax(0, 1fr); } .three { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } #tools { grid-template-columns: minmax(0, 1fr); } footer { flex-wrap: wrap; } #vu { display: none; } #slist li { grid-template-columns: 18px minmax(0, 1fr) 96px; } #slist .actions { grid-column: 2 / -1; } }
 @media (max-width: 900px) { .pads { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 760px) {
   body { display: block; } header { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; border-right: 0; border-bottom: 1px solid var(--line); overflow: visible; }
-  h1 { justify-content: flex-start; } h1 span { display: block; max-width: none; } #open { margin-left: auto; white-space: nowrap; padding: 7px 14px; }
+  #home { justify-content: flex-start; } #empty { min-height: 0; } .front { grid-template-columns: minmax(0, 1fr); } h1 span { display: block; max-width: none; } #open { margin-left: auto; white-space: nowrap; padding: 7px 14px; }
   nav { width: 100%; grid-template-columns: repeat(3, minmax(0, 1fr)); } nav button { font-size: 12px; min-height: 56px; } nav [aria-current]::before { left: 25%; right: 25%; top: auto; bottom: 0; width: auto; height: 3px; }
   #blist li { grid-template-columns: minmax(0, 1fr) auto; } main { padding: 16px; } h2 { font-size: 26px; } .cols { grid-template-columns: minmax(0, 1fr); } .end { margin-left: 0; }
-  #drop { min-height: 300px; padding: 20px; } #drop strong { font-size: 23px; } #hero { height: 100px; }
   #stemlist li { grid-template-columns: 6px 1fr auto; } #stemlist .hear { grid-column: 2 / -1; grid-row: 2; } #stemlist .vol { grid-row: 3; }
   footer { padding: 8px 16px; gap: 10px 14px; } #play { transform: scale(.85); margin: -4px; } #barpos { font-size: 24px; min-width: 66px; }
 }

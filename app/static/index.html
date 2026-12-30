@@ -9,7 +9,7 @@
 </head>
 <body>
 <header>
-  <h1><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="12" width="4" height="8" rx="2" fill="#2fd3c3"/><rect x="8" y="8" width="4" height="16" rx="2" fill="#2fd3c3"/><rect x="14" y="3" width="4" height="26" rx="2" fill="#f1f4f8"/><rect x="20" y="8" width="4" height="16" rx="2" fill="#ff6a45"/><rect x="26" y="12" width="4" height="8" rx="2" fill="#ff6a45"/></svg><span>DJ Studio <b>Extended</b></span></h1>
+  <h1><button id="home" title="Ir a la portada" aria-label="Ir a la portada"><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="12" width="4" height="8" rx="2" fill="#2fd3c3"/><rect x="8" y="8" width="4" height="16" rx="2" fill="#2fd3c3"/><rect x="14" y="3" width="4" height="26" rx="2" fill="#f1f4f8"/><rect x="20" y="8" width="4" height="16" rx="2" fill="#ff6a45"/><rect x="26" y="12" width="4" height="8" rx="2" fill="#ff6a45"/></svg><span>DJ Studio <b>Extended</b></span></button></h1>
   <button id="open" class="primary"><span>Abrir canción</span></button>
   <nav aria-label="Secciones">
     <button id="deck"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h2M7 7v10M11 3v18M15 8v8M19 5v14M22 12h-1"/></svg><span>Estudio</span><b class="badge" hidden></b></button>
@@ -188,12 +188,19 @@
   </section>
 
   <section id="empty">
-    <button id="drop">
+    <div id="show">
       <canvas id="hero" aria-hidden="true"></canvas>
-      <strong>Arrastra una canción aquí, o varias a la vez</strong>
-      <span>o haz clic para buscarla. WAV, FLAC o AIFF para la mejor calidad; también MP3 y M4A.</span>
-    </button>
-    <p>El audio se procesa en este ordenador y no se sube a ningún sitio.</p>
+      <div id="parts" aria-hidden="true"><span>Intro</span><span>Tu canción</span><span>Outro</span></div>
+    </div>
+    <div class="front">
+      <div class="lead">
+        <h2>Tu canción, lista para mezclar</h2>
+        <p>Detecta el BPM y la tonalidad, añade intro y outro, separa las pistas y marca los hot cues.</p>
+        <div class="actions"><button id="drop" class="primary big">Abrir canción</button><button id="dropmany" class="big">Añadir varias</button></div>
+        <p class="hint">También puedes arrastrarlas aquí. Mejor en WAV, FLAC o AIFF; también vale MP3 y M4A. Nada sale de este ordenador.</p>
+      </div>
+      <div class="last" id="lastbox" hidden><h3>Sigue donde lo dejaste</h3><ul id="lastlist"></ul></div>
+    </div>
   </section>
 
   <section id="work" hidden>
@@ -216,14 +223,15 @@
     <div id="gridbar" class="bar" hidden>
       <label class="bpm">BPM <input id="bpm" type="number" min="40" max="240" step="0.01"></label>
       <div class="group"><button id="half" title="Mitad de tempo">÷2</button><button id="double" title="Doble de tempo">×2</button></div>
+      <label class="bpm" id="keybox">Tonalidad <select id="key" title="Cámbiala si no es correcta"></select></label>
       <div class="group" role="group" aria-label="Mover el compás 1"><button id="beatL" aria-label="Un tiempo antes">◀</button><span>Compás 1</span><button id="beatR" aria-label="Un tiempo después">▶</button></div>
       <div class="group" role="group" aria-label="Ajuste fino del grid"><button id="msL" aria-label="1 milisegundo antes" title="1 ms (Mayús: 10 ms)">◀</button><span>1 ms</span><button id="msR" aria-label="1 milisegundo después" title="1 ms (Mayús: 10 ms)">▶</button></div>
       <button id="here" title="Empieza a contar compases en el cursor. Útil si hay un compás cortado">Compás en el cursor</button>
       <button id="click" aria-pressed="false">Metrónomo</button>
       <button id="reset" class="quiet">Restablecer</button>
-      <span id="conf"></span>
-      <div class="group end"><button id="zout" aria-label="Alejar">−</button><button id="zfit" title="Volver al zoom normal">Zoom</button><button id="zin" aria-label="Acercar">+</button></div>
     </div>
+
+    <div id="findings" hidden><span id="conf"></span><span id="keyinfo"></span><div class="group end"><button id="zout" aria-label="Alejar">−</button><button id="zfit" title="Volver al zoom normal">Zoom</button><button id="zin" aria-label="Acercar">+</button></div></div>
 
     <div id="wavebox"><canvas id="wave" tabindex="0" aria-label="Onda ampliada con el grid: compases en rojo y tiempos en gris. Arrastra para moverte, rueda para el zoom."></canvas><canvas id="over" aria-label="Canción entera. Clic para ir a un punto."></canvas></div>
 
