@@ -376,7 +376,7 @@ function ui() {
   stale = true;
   const wait = batch.items.find(i => i.id === song.id && ["queued", "running"].includes(i.state)), job = wait && !live(song.job) ? { kind: "batch", state: wait.state, message: wait.message, progress: wait.progress } : song.job, busy = live(job), g = song.grid, rendering = busy && job.kind === "render";
   $("name").textContent = song.name; keyField(busy);
-  $("facts").textContent = [mmss(song.duration), `${song.sr / 1000} kHz`.replace(".", ","), song.lossy ? "Archivo comprimido: la extended conserva su calidad, pero no puede superarla" : "Sin pérdida"].join(" · ");
+  $("facts").textContent = [mmss(song.duration), `${song.sr / 1000} kHz`.replace(".", ","), song.lossy ? "Archivo comprimido: la extended conserva su calidad, pero no puede superarla" : "Sin pérdida", song.remembered && !song.saved && "Análisis recuperado de la última vez"].filter(Boolean).join(" · ");
   $("job").hidden = !busy || (rendering && !autoRender); $("rjob").hidden = !rendering;
   if (rendering) { $("rmsg").textContent = job.message; $("rpct").textContent = `${Math.round(job.progress * 100)} %`; $("rbar").value = job.progress; }
   if (busy) {
@@ -407,7 +407,7 @@ function ui() {
   $("again").hidden = song.separated === "max"; $("again").disabled = busy; $("again").textContent = song.separated === "fast" ? "Separar otra vez en calidad alta" : "Separar otra vez en calidad máxima";
   const ready = !!song.extended && !dirty; $("render").classList.toggle("primary", !ready); $("dlext").classList.toggle("primary", ready);
   $("dlext").hidden = $("fmtxl").hidden = !song.extended || dirty; hotui(busy); bnav();
-  $("player").hidden = $("work").hidden; $("keep").textContent = song.saved ? "Guardada ✓" : "Guardar"; $("keep").setAttribute("aria-pressed", song.saved); $("savednote").textContent = song.saved ? "" : "Sin guardar: se borra al cerrar"; $("remove").disabled = busy;
+  $("player").hidden = $("work").hidden; $("keep").textContent = song.saved ? "Guardada ✓" : "Guardar"; $("keep").setAttribute("aria-pressed", song.saved); $("savednote").textContent = song.saved ? "" : "Se borra al cerrar; el análisis se recuerda"; $("remove").disabled = busy;
   document.querySelectorAll("[data-src]").forEach(b => { b.setAttribute("aria-pressed", b.dataset.src === player.src); b.disabled = b.dataset.src === "stems" ? !song.separated : b.dataset.src === "extended" ? !song.extended : false; });
   $("jumps").hidden = !song.extended || player.src !== "extended";
   $("playicon").textContent = player.playing ? "❚❚" : "▶"; document.body.classList.toggle("playing", player.playing); $("play").setAttribute("aria-label", player.playing ? "Pausa" : "Reproducir");
@@ -599,7 +599,7 @@ function view(name) {
   place = name; const other = name !== "song"; if (other && !(name === "batch" && inBatch()) && player.playing) player.pause(); if (name !== "cues") hush();
   for (const k in PLACES) { const [b, s] = PLACES[k]; if (k === name) $(b).setAttribute("aria-current", "page"); else $(b).removeAttribute("aria-current"); if (s) $(s).hidden = k !== name; }
   const inside = name === "batch" && inBatch(); $("work").hidden = $("player").hidden = !song || other && !inside; $("work").classList.toggle("under", inside); if (name === "song" && !song) $("empty").hidden = false; if (song) ui(); stale = true; if (!$("empty").hidden) { hero(); recent(); }
-  if (name === "batch") bpoll(); if (name === "library") library(); if (name === "cues") cload(); scrollTo(0, 0);
+  if (name === "batch") bpoll(); if (name === "library") library(); if (name === "cues") cload(); if (name === "settings") recalled().catch(() => { }); scrollTo(0, 0);
 }
 const inBatch = () => !!song && batch.items.some(i => i.id === song.id);
 for (const k in PLACES) $(PLACES[k][0]).onclick = () => view(k);
@@ -682,7 +682,7 @@ function blist() {
   const row = (name, i) => {
     const li = document.createElement("li"), b = document.createElement("button"), t = document.createElement("small"), s = document.createElement("span"), c = document.createElement("span"), x = document.createElement("button");
     b.className = "open"; b.textContent = name; t.textContent = i.bpm ? `${+i.bpm.toFixed(2)} BPM` + (i.key ? ` · ${i.key}` : "") + (seen.has(i.id) ? " · Revisada" : "") : ""; b.append(t); b.disabled = !i.bpm; if (i.id) b.onclick = () => bopen(i.id); if (i.id && i.id === song?.id) { li.className = "now"; b.setAttribute("aria-current", "true"); }
-    s.textContent = i.note && !live(i) && i.state !== "error" ? i.note : i.message; s.className = i.state === "error" ? "bad" : i.note && !live(i) ? "warn" : i.state === "done" ? "ok" : "";
+    s.textContent = i.note && !live(i) && i.state !== "error" ? i.note : i.message; s.className = i.state === "error" ? "bad" : i.note && !live(i) ? (i.known ? "ok" : "warn") : i.state === "done" ? "ok" : "";
     if (i.state === "running") { const p = document.createElement("progress"); p.max = 1; p.value = i.progress; p.setAttribute("aria-label", "Progreso de " + name); c.append(p); }
     x.textContent = "Quitar"; x.className = "quiet"; x.hidden = !i.id || live(i); x.setAttribute("aria-label", `Quitar de la lista: ${name}`); x.onclick = btry(async () => { if (i.state === "done" || confirm(`¿Quitar «${name}» de la lista? Tu archivo original no se toca.`)) await bremove([i.id]); });
     li.append(b, s, c, x); return li;
@@ -883,6 +883,11 @@ async function updates(method = "GET") {
   $("repomsg").textContent = u.error || (u.newer ? `Hay una versión nueva: ${u.latest}. Cierra el programa y vuelve a abrirlo para instalarla.` : u.latest ? "Conectado. Tienes la última versión." : "Sin repositorio: no se buscan actualizaciones.");
   $("news").hidden = !u.newer; $("news").textContent = u.newer ? `Hay una versión nueva de DJ Studio Extended (${u.latest}). Se instalará sola la próxima vez que abras el programa.` : "";
 }
+async function recalled(method = "GET") {
+  const m = await (await fetch("/api/memory", { method })).json(), kb = m.bytes / 1024;
+  $("memsize").textContent = m.songs ? `${many(m.songs, "canción recordada", "canciones recordadas")}: ${kb < 1000 ? `${Math.max(1, Math.round(kb))} KB` : `${(kb / 1024).toFixed(1).replace(".", ",")} MB`} en total.` : "Todavía no hay ninguna."; $("memdrop").disabled = !m.songs;
+}
+$("memdrop").onclick = () => { if (confirm("¿Olvidar todos los análisis? Las canciones guardadas conservan el suyo; las demás habrá que analizarlas otra vez.")) recalled("DELETE").catch(() => { }); };
 $("reposave").onclick = () => updates("PUT").catch(() => { }); updates().catch(() => { }); setInterval(() => updates().catch(() => { }), 3600e3);
 
 setInterval(() => player.tick(), 25);
