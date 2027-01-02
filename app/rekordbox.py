@@ -18,7 +18,7 @@ from urllib.parse import quote, unquote
 
 import numpy as np
 
-from . import analysis, audioio, cues, exports, extend, separation
+from . import analysis, audioio, cues, exports, extend, separation, tags
 
 COPIES = exports.OUT / "Copias de rekordbox"
 RESULT = exports.OUT / "Hot cues para rekordbox.xml"
@@ -537,14 +537,20 @@ def tempo_marks(times, pos, end=None, tol=0.004):
 
 def _new_track(n, path, meta, info, sr, fmt):
     """Ficha de una extended recién guardada, con su cuadrícula. Sus hot cues se añaden después."""
+    from . import server
     lead = audioio.LEAD / (sr if sr in audioio.MP3_RATES else 44100 if sr % 11025 == 0 else 48000) if fmt == "mp3" else 0.0
     t, pos = extend.beat_times(info, (info.get("made") or meta)["grid"], sr)
     kind, size = {"mp3": "MP3 File", "flac": "FLAC File"}.get(fmt, "WAV File"), path.stat().st_size
     seconds = info["duration"] + lead
-    el = ET.Element("TRACK", {"TrackID": str(n), "Name": f"{meta['name']} (Extended)", "Artist": "", "Kind": kind, "Size": str(size),
+    d = tags.extended(server.folder(meta["id"]) / meta["file"], meta["name"])
+    el = ET.Element("TRACK", {"TrackID": str(n), "Name": d["title"], "Artist": d.get("artist", ""), "Kind": kind, "Size": str(size),
                               "TotalTime": str(int(seconds)), "AverageBpm": f"{meta['grid']['bpm']:.2f}", "DateAdded": time.strftime("%Y-%m-%d"),
                               "BitRate": "320" if fmt == "mp3" else str(int(size * 8 / seconds / 1000)), "SampleRate": str(sr),
                               "Location": "file://localhost/" + quote(str(path).replace("\\", "/"), safe="/:!'(),~*")})
+    for k, v in (("Album", d.get("album")), ("Genre", d.get("genre")), ("Year", (d.get("date") or "")[:4]), ("Label", d.get("publisher")),
+                 ("Remixer", d.get("TPE4")), ("Composer", d.get("composer")), ("Grouping", d.get("grouping")), ("Comments", d.get("comment"))):
+        if v:
+            el.set(k, v)
     if meta.get("key"):
         el.set("Tonality", meta["key"]["camelot"])
     for start, bpm, p in tempo_marks(t + lead, pos):

@@ -13,7 +13,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import audioio
+from . import audioio, tags
 
 
 def _music():
@@ -62,7 +62,7 @@ def mark(meta, what):
     """Identifica el contenido: si no ha cambiado, no hay que volver a escribirlo."""
     if what == "extended":
         key = (meta.get("key") or {}).get("camelot")
-        return f"{meta['extended']['version']}_{meta['grid']['bpm']:g}" + (f"_{key}" if key else "")
+        return f"{meta['extended']['version']}_{meta['grid']['bpm']:g}" + (f"_{key}" if key else "") + "_datos"
     return f"{meta['separated']}_{meta.get('split_at', 0)}"
 
 
@@ -92,6 +92,9 @@ def write(pid, what, fmt, report=lambda p: None):
     tmp = path.with_name(f"~{uuid.uuid4().hex}.{ext}")
     try:
         audioio.export(tmp, x, sr, fmt, title, bpm, report, plain=what == "extended", key=key)
+        if what == "extended":
+            src = server.folder(pid) / meta["file"]
+            tags.put(tmp, fmt, src, tags.extended(src, meta["name"], bpm, key))
         with lock:
             before = (server.load(pid).get("files") or {}).get(f"{what}|{fmt}")
             old = Path(before["path"]) if before else None
